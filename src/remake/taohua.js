@@ -19,13 +19,14 @@ import * as T from '../kit/tex.js';
 import { Levels, mats, box, chest, shade, merged, stairs } from '../kit/parts.js';
 import { D, G } from '../rules.js';
 
-const MW = 24, MH = 15, TOP = 1.1, TOP2 = 1.7, BASE = -9;
+const MW = 24, MH = 15, BASE = -9;
+export const TOP = 1.1, TOP2 = 1.7;   // (the altar's two tiers; also the reimagined hall's, src/remake/taohua-reimagine.js)
 const WALLS = [[8, 11], [14, 17]];   // the grey wall brought forward to row 2 either side of the upper tier (x ranges; z 0.5-2)
 const FLOORS = [[4, 4, 7, 13], [18, 4, 21, 13], [4, 10, 21, 13], [11, 13, 14, 15]];
 const FIGURES = [0.55, 3.5, 6.5, 18.5, 21.5];
 let LV = null, M = null, world = null, chestG = new Map();
 const R = s => { const x = Math.sin(s * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-function levels() {
+export function levels() {
   const L = new Levels(MW, MH, 4);
   for (const [x0, z0, x1, z1] of FLOORS) L.set(x0, z0, x1, z1, 0);
   L.set(9, 2, 16, 6, TOP).set(11, 1, 14, 4, TOP2).set(11, 6, 14, 10, 0).set(12, 4, 13, 5, TOP);
@@ -34,14 +35,14 @@ function levels() {
 }
 // the sloping faces (the height there; -Infinity off them): the lower tier's outer sides, and the upper tier's sides and
 // front, a frustum from its top (x 11-14, z 1-4) out to x 10-15, z 5 at the lower tier's top, but for its stair (x 12-13)
-function slopeAt(x, z) {
+export function slopeAt(x, z) {
   let h = -Infinity;
   if (z >= 2 && z < 6) { if (x >= 8 && x < 9) h = TOP * (x - 8); else if (x >= 16 && x < 17) h = TOP * (17 - x); }
   if (x >= 10 && x < 15 && z >= 1 && z < 5 && !(x >= 12 && x < 13 && z >= 4)) h = Math.max(h, TOP + (TOP2 - TOP) * Math.max(0, Math.min(1, x - 10, 15 - x, 5 - z)));
   return h;
 }
 // those faces as one mesh: each a flat polygon (3 or 4 corners) facing `out`, its texture laid along its own plane
-function slopeMesh(mat, k) {
+export function slopeMesh(mat, k) {
   const P = [], N = [], U = [], V = (x, y, z) => new THREE.Vector3(x, y, z);
   const face = (out, ...q) => {
     let n = q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])).normalize(); if (n.dot(out) < 0) { q.reverse(); n.negate(); }
@@ -161,7 +162,7 @@ const standIn = {
   '0581c4': () => undefined,
   '0bb674': (E, x, z, moving, ctx) => ctx.tag === '36' && ctx.t >= 192 ? undefined : false,
 };
-const STAIR_CELLS = [...[6, 7, 8, 9].flatMap(y => [[11, y], [12, y], [13, y]]), [12, 4]];   // (the broad stair, and the narrow one up to the upper tier)
+export const STAIR_CELLS = [...[6, 7, 8, 9].flatMap(y => [[11, y], [12, y], [13, y]]), [12, 4]];   // (the broad stair, and the narrow one up to the upper tier)
 export const peachShrine = {
   build, openChest, ground, slopes: STAIR_CELLS, standIn,
   mood: { bg: 0x000000, voidCol: 0x000000, voidY: BASE, fog: 0x050302, fogD: 0.03, sky: 0xffe0a0, under: 0x2a1a06, hemi: 0.7,

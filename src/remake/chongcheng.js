@@ -63,17 +63,8 @@ async function build(E, FX) {
     S.add(shade(new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.18, 0], [0.08, 0.1], [0.06, 0.6], [0.22, 0.72], [0.26, 0.82], [0, 0.8]].map(([a, b]) => new THREE.Vector2(a, b)), 20), M.bronze)).translateX(x).translateY(DAIS).translateZ(5.6));
     FX.fire(E, { x, y: 5.6, z: DAIS + 0.85, size: 0.45, light: 6, col: 0xffa050, smoke: false });
   }
-  // the hall runs on either side into the dark: more golden floor, red columns, the stone wall (the original frames it in
-  // black; this view is wider)
-  const side = T.material(T.bricks(0xa07a28, 3, 'chongSide'), { color: 0x6a5a40, roughness: 0.8 }, [1, 1]), wallM = T.material(T.rock(0x5a5a50, 'chongWall', 0.4), {}, [1, 1]);
-  for (const [a, b] of [[-7, 4], [13, 24]]) {
-    const f = new THREE.Mesh(new THREE.BoxGeometry(b - a, 0.4, 13), side); f.position.set((a + b) / 2, -0.2, 8.5); f.receiveShadow = true; S.add(f);
-    S.add(shade(box(wallM, a, 0, 1.6, b, DAIS + 3.2, 2.0, 1)));
-    for (const x of a < 0 ? [2.3] : [14.7]) for (const z of [4, 9, 14]) {
-      const c = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 2.6, 20), M.lacquer)); c.position.set(x, 1.3, z); S.add(c);
-      S.add(shade(box(stone, x - 0.32, 0, z - 0.32, x + 0.32, 0.18, z + 0.32, 0.5)));
-    }
-  }
+  // the hall alone, dark either side (the original frames it in black) [the user's call, 2026-11-24: it once ran on
+  // into the dark both sides, more floor, columns and the stone wall; tools/qa/roomwalls.js]
   built = true;
 }
 export const chongHall = {
@@ -81,7 +72,6 @@ export const chongHall = {
   // 崇侯虎 sits on the throne in both scenes (his seated sheet; a few pixels' start or shake about (8.5, 3.5)): up on its
   // step, his feet on it, in front of the cushion (he stood inside the chair, only his crown showing: the user's report)
   seat: (x, z) => built && Math.abs(x - 8.5) < 0.4 && z > TZ && z < TZ + 1.1 ? { y: DAIS + 0.27, z: Math.max(TZ + 0.47, z) } : null,
-  particles: 'dust',
   mood: { bg: 0x000000, voidCol: 0x000000, voidY: BASE, fog: 0x050302, fogD: 0.03, sky: 0xffe0b0, under: 0x2a1a0a, hemi: 0.75,
     sun: 0xffd8b0, sunI: 1.7, sunDir: [-0.25, 0.9, 0.4], sat: 1.04, exposure: 1.1, bloom: 0.45,
     env: { top: 0x8a6a48, mid: 0x4a3420, low: 0x1a1008, lights: [[0, 6, -8, 0xfff0d0, 5], [-6, 4, 2, 0xffc080, 3], [6, 4, 2, 0xffc080, 3]] } },

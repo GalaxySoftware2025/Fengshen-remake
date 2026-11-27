@@ -7,7 +7,7 @@ import { SpriteBank, Actor, VIEW } from './actors.js';
 import { LEVEL_POSE } from './levelup.js';
 import { SPELL_MOTIF, LEVEL_MOTIF } from './motifs.js';
 import { speed } from './speed.js';
-import { quality, onQuality, frameGate, capOf } from './quality.js';
+import { quality, onQuality, frameGate, capOf, HOLD } from './quality.js';
 import { toUI } from './uiscale.js';
 import * as Keys from './keys.js';
 import { VFX } from './vfx.js';
@@ -27,6 +27,9 @@ const AD = globalThis.ANIM_DATA;
 const $ = id => document.getElementById(id);
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const tileCenter = (x, y) => { const p = V(x + 0.5, 0, y + 0.5); p.y = groundH(p.x, p.z); return p; };
+// a world spot over a cell a unit on foot can stand on (src/sets.js: the gaol's fireflies keep to its floor, not the void round it;
+// in a scene too: its stand-in battle holds the map's terrain in D, not G)
+export const floorAt = (x, z) => { const cx = Math.floor(x), cy = Math.floor(z); const row = R.inMap(cx, cy) && R.D.terrain && R.D.terrain[cy]; return !!row && row[cx] != null && !!R.D.costs && R.D.costs[0][row[cx]] < 127; };   // (no terrain yet, or a world between battles: no floor)
 
 // ---------------------------------------------------------------- engine
 export let world, vfx, bank, ui, cam, FX = {};
@@ -378,9 +381,9 @@ function rangeMaterial(m) {
 function tintScenery() {
   const skip = new Set(); for (const a of actors.values()) a.root.traverse(o => skip.add(o));
   for (const o of [tiles && tiles.mesh, tiles && tiles.cursor, tiles && tiles.marker, tiles && tiles.dots, activeMark && activeMark.group, targetMark && targetMark.group]) if (o) o.traverse(q => skip.add(q));
-  world.scene.traverse(o => { if (o.isMesh && !skip.has(o) && !o.userData.noRange) for (const m of [].concat(o.material)) rangeMaterial(m); });
+  world.scene.traverse(o => { if (o.isMesh && !skip.has(o) && !o.userData.noRange) for (const m of [].concat(o.userData.grassMaterials || o.material)) rangeMaterial(m); });
   // what a square can lie on, for cellInfo: every opaque mesh seen (water in its own shader too: it is not tinted)
-  RANGE_IDX = null; RANGE_SOLID = []; world.scene.traverseVisible(o => { if (o.isMesh && !skip.has(o) && [].concat(o.material).some(m => m && !m.transparent && m.blending === THREE.NormalBlending && m.colorWrite !== false && m.side !== THREE.BackSide)) RANGE_SOLID.push(o); });
+  RANGE_IDX = null; RANGE_SOLID = []; world.scene.traverseVisible(o => { if (o.isMesh && !skip.has(o) && !o.userData.noRangeSurface && [].concat(o.material).some(m => m && !m.transparent && m.blending === THREE.NormalBlending && m.colorWrite !== false && m.side !== THREE.BackSide)) RANGE_SOLID.push(o); });
 }
 // what a cell of the range tints: from its foot (the lowest ground round it, so the face of a step down from it is
 // coloured) to the top of what stands on it (on open ground no higher than 1.2 over it: not a canopy); null when what
@@ -1350,8 +1353,24 @@ function later(fn, ms) { if (ms <= 0) fn(); else wait(ms).then(fn); }
 // a spell's own sounds (data/spellsound.js), the first as it lands, the rest the original's spacing apart, each cutting
 // off what still plays on its channels; one held (the original asking for it every frame) sounds its first frame for
 // that long, then plays out
+// The remake's own sounds in place of some of the original's plain PSG noise [the user's picks, 2026-11-23]: 0x8079 in
+// 萬劍訣 (a sword drawn, a swarm of blades faster and faster, a rain of clashes), 地裂刀 (the blade into the ground, the earth breaking), 地裂天崩 (heaving, splitting) and 哮天犬 (the rush and howl);
+// 0x8086 in 炎殺 (the fireball's burst, a long flame), 三昧真火 (the column: a fireball bursting on the ground, a fire whoosh), 煉獄之火 (hellfire breathing up out of the pit; then the eruption)
+// and 天火燎原 (a burst of flame with fireballs bursting in it); 0x80a0 in 龍王 (the dragon's roar, the sea crashing).
+// spell -> { effect: assets/audio/<name>.ogg, or a list: a name for each request of it in turn }. A name is played once
+// where the effect is first asked for (not held, not again: it is the whole of that part of the spell); the rest of the
+// spell's sounds and all its timing as they were (data/spellsound.js stays the original's). Made by tools/sfx/spellsfx.py
+// (8, 20, 52) and tools/sfx/edit.py (the rest: CC0 recordings, tools/sfx/sources.json); test/spellsound.mjs
+export const SPELL_SND_NEW = { 2: { 0x8079: 'spell02' }, 8: { 0x8079: 'spell08' }, 20: { 0x8079: 'spell20' }, 22: { 0x8086: 'spell22' }, 23: { 0x8086: 'spell23' }, 24: { 0x8086: ['spell24a', 'spell24b'] }, 25: { 0x8086: 'spell25' }, 52: { 0x8079: 'spell52' }, 53: { 0x80a0: 'spell53' } };
 function spellSounds(id) {
+  const swap = SPELL_SND_NEW[id] || {}, asked = new Map();
   for (const [snd, f, hold] of (globalThis.SPELL_SND || {})[id] || []) {
+    if (swap[snd]) {   // (on the effect's channels, as it: a later sound there cuts it)
+      const k = asked.get(snd) || 0; asked.set(snd, k + 1);
+      const name = Array.isArray(swap[snd]) ? swap[snd][k] : k ? null : swap[snd];
+      if (name) later(() => sfx(name, { as: snd, ch: chOf(snd) }), f * 1000 / 60);
+      continue;
+    }
     if (hold) later(() => sfx(snd, { ch: chOf(snd), hold: hold / 60 }), f * 1000 / 60);
     later(() => sfx(snd, { ch: chOf(snd) }), (f + (hold || 0)) * 1000 / 60);
   }
@@ -1407,6 +1426,9 @@ const afterMove = () => opts.arena ? { over: false, trig: false } : R.afterMove(
 // the lid flies open with a burst of light (on the blow itself when the chest is struck)
 // CHEST_RISE: seconds from the lid flying open to the item rising (was 0.3; struck, the whole swing's 1.3 s): 40% less, then 20% less again [the user's calls]
 const CHEST_RISE = 0.144, CHEST_RISE_STRUCK = 0.624;
+// a unit over a chest's cell (open or shut: the box stays), where it stands or walks (its position, not its cell: a walk
+// across one too)
+const onChest = a => { if (!G.chests || !G.chests.length || !a.u.alive) return false; const x = Math.floor(a.pos.x + a.off.x), y = Math.floor(a.pos.z + a.off.y); return G.chests.some(c => !c.hidden && c.x === x && c.y === y); };
 function popChest(ch) {
   const set = FX.look && FX.look.set; if (set && set.openChest) set.openChest(ch.x, ch.y);
   const P = tileCenter(ch.x, ch.y); vfx.burst(P.clone().setY(P.y + 0.5), { shape: 5, n: 24, speed: 1.4, cols: [[1, 0.9, 0.5], [1, 1, 0.85]], size: 0.04, life: 0.9, g: -0.4, up: 0.4 });
@@ -1431,9 +1453,8 @@ export async function playerTurn(u) {
   for (;;) {
     const r = R.reach(u), home = { x: u.x, y: u.y, facing: u.facing };
     cam.release(); cam.focus(a.pos);
-    const chests = R.chestTargets(u, r);   // a chest next to a reachable cell: pick it to open it (a hidden one is found by attacking it)
-    const moveTiles = [...r.values()].map(c => ({ x: c.x, y: c.y, c: C.move }))
-      .concat([...chests.values()].map(t => ({ x: t.chest.x, y: t.chest.y, c: C.chest, lift: 0.01 })));
+    // (a chest's cell is a cell like any other: moved onto, not opened; a chest opens to an attack, commandMenu [the user's call, 2026-11-22])
+    const moveTiles = [...r.values()].map(c => ({ x: c.x, y: c.y, c: C.move }));
     const redraw = () => tiles.set([...showDanger(danger), ...moveTiles]);
     redraw(); ui.hint(u.name + '　·　選擇移動位置（點自己＝原地）' + (opts.free ? '　·　測試：可點任意空格' : '')); ui.card(u); PG.popup = opts.test; if (opts.test) PG.sel = u;
     cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile);
@@ -1448,15 +1469,14 @@ export async function playerTurn(u) {
         // @qa battles
         if (ev.k === 'DIR') { cursorTile = [R.clamp(cursorTile[0] + ev.d[0], 0, R.MAP_W - 1), R.clamp(cursorTile[1] + ev.d[1], 0, R.MAP_H - 1)]; cam.focus(cellAt(...cursorTile)); }
         tiles.setCursor(...cursorTile);
-        const n = r.get(R.key(...cursorTile)), ch = chests.get(R.key(...cursorTile));
-        tiles.setPath(ch ? R.pathTo(r, ch.from.x, ch.from.y) : n && n.stop ? R.pathTo(r, ...cursorTile) : null);
+        const n = r.get(R.key(...cursorTile));
+        tiles.setPath(n && n.stop ? R.pathTo(r, ...cursorTile) : null);
         ui.card(R.unitAt(...cursorTile) || u); continue;
       }
       const t = ev.k === 'click' ? ev.t : ev.k === 'A' ? cursorTile : null;
       if (!t) continue;
-      const n = r.get(R.key(...t)), ch = chests.get(R.key(...t));
-      if (ch) dest = ch;
-      else if (n && n.stop) dest = t;
+      const n = r.get(R.key(...t));
+      if (n && n.stop) dest = t;
       else if (opts.arena && R.unitAt(...t) && R.unitAt(...t).side === 'player' && R.unitAt(...t) !== u) { PG.popup = false; return { switch: R.unitAt(...t) }; }   // pick another hero
       else if (n && !n.stop) ui.toast('這裡已經有人了', 700);
       else if (opts.free && !R.unitAt(...t) && !R.chestAt(...t)) dest = { free: t };   // test start: any empty cell, out of reach or not
@@ -1464,7 +1484,6 @@ export async function playerTurn(u) {
     }
     tiles.set([]); tiles.setPath(null); tiles.setCursor(null); ui.hint(''); PG.popup = false;
     if (dest === 'PG') { await PG.flush(); if (!u.alive || !G.units.includes(u)) return 'cancel'; if (PG.endPhase) return 'cancel'; continue; }   // a test-toolbar action
-    if (dest.chest) { await walkActor(u, R.pathTo(r, dest.from.x, dest.from.y)); await openChest(u, dest.chest); return 'acted'; }
     if (dest.free) { vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); [u.x, u.y] = dest.free; placeActor(a); vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); cam.focus(a.pos); }
     else await walkActor(u, R.pathTo(r, ...dest));
     if (afterMove().over) return;
@@ -1477,8 +1496,9 @@ const MENU = [{ id: 'attack', ch: '攻', label: '攻擊', at: 0 }, { id: 'magic'
 export let menuAnchor = null;
 export async function commandMenu(u) {
   const a = actorOf(u);
-  const chestNear = ([x, y]) => { const ch = u.side === 'player' && R.cellsInShape(u.x, u.y, u.rangeShape).some(([cx, cy]) => cx === x && cy === y) && R.chestAt(x, y); return ch || null; };   // a hero can break open a chest in his attack's reach (next to him; a bow's diagonals and two cells off: the user's call), a hidden one only this way
-  const foeCells = () => R.cellsInShape(u.x, u.y, u.rangeShape).filter(([x, y]) => { const t = R.unitAt(x, y); return opts.arena ? !t || R.foes(u).includes(t) : t && R.foes(u).includes(t) || chestNear([x, y]); });   // the arena: empty tiles too
+  // what an attack on a cell in reach strikes (rules.js strikeTarget): an enemy on it first, else a chest (a hero's: one
+  // with a hero standing on it is opened, not him [the user's call, 2026-11-22])   // a hero can break open a chest in his attack's reach (next to him; a bow's diagonals and two cells off: the user's call), a hidden one only this way
+  const foeCells = () => R.cellsInShape(u.x, u.y, u.rangeShape).filter(([x, y]) => { const t = R.unitAt(x, y); return opts.arena ? !t || R.foes(u).includes(t) : !!R.strikeTarget(u, x, y); });   // the arena: empty tiles too
   const okMap = { attack: foeCells().length > 0, magic: u.spells.length > 0 && !u.status.seal, item: u.items.length > 0, wait: true };
   let sel = okMap.attack ? 0 : 3, top = sel;   // top: turned to the top by the keys (the chosen one); the mouse points without turning it
   cam.shot(a.pos, { dist: 10, pitch: 0.75, yaw: 0 });
@@ -1505,10 +1525,10 @@ export async function commandMenu(u) {
       const cells = foeCells();
       const at = await pickTarget(u, cells, cells, 0, C.atk, 'foe', true);
       if (!at) continue;
-      const tgt = R.unitAt(...at), ch = !tgt && chestNear(at);
-      if (tgt) await doAttack(u, tgt);
-      else if (ch) await strikeChest(u, at, ch);
-      else await swingAt(u, ...at);
+      const st = R.strikeTarget(u, ...at);
+      if (st && st.unit) await doAttack(u, st.unit);
+      else if (st && st.chest) await strikeChest(u, at, st.chest);
+      else await swingAt(u, ...at);   // (the arena: an empty tile)
       return true;
     }
     if (choice === 'magic') {
@@ -1720,31 +1740,106 @@ async function winBeats(o) {
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
-// the render: what the player's 畫面品質 picks (src/quality.js), held as picked [the user's call, 2026-11-21: the game
-// must not change the resolution itself; the player picks it]. The pick sets the render scale (a pixel ratio:
-// quality.js capOf, for this window and display), the costly passes left off (QUALITY: World.setQuality), the lamps and
-// the grass; nothing here changes them as frames come slow or fast. (Until then a frame governor shrank the scale and gave
-// up passes when frames were late, and grew back with headroom: on a Galaxy S21 the picks then drew at much the same
-// resolution, as it held each at its floor.) This measures only: the frame rate and the GPU ms for the #fps readout.
+// The render: what the player's 畫面品質 picks (src/quality.js). On a touch screen (a phone) the pick is held as picked
+// [the user's call, 2026-11-21: on a Galaxy S21 the picks drew at much the same resolution, a frame governor holding each
+// at its floor]: its render scale (quality.js capOf), its passes, lamps and grass, nothing changed as frames come slow
+// (hold). On a computer the pick bounds the frame governor below (its ceiling capOf, its GPU budget, the passes it keeps
+// off) [the user's report, 2026-11-22: 高 and 中 ran at 13-31 fps on the Mac from the day the pick was held everywhere,
+// battle 8 among the worst: at 高's full scale every battle and scene there took 18-73 ms a frame, tools/qa/perf.js].
 // #noscale leaves the scale alone (tools/qa/perf.js sets its own). tools/qa/governor.js
-const QUALITY = ['', ' · no AO', ' · no AO, MSAA', ' · no AO, MSAA, bloom'];
-const perf = { acc: 0, n: 0, scale: 0, size: '', fps: 0, gpu: 0, level: quality().off, scene: null };
+// the frame governor: the render scale (pixel ratio) that keeps a steady 60 Hz. It shrinks when frames are missed (2 of 30
+// over 21 ms; by the
+// GPU cost measured with world.takeGpu, pixels ~ scale², where there is a timer) and grows only with clear GPU headroom
+// (without a timer: after 2 s of full-rate frames). It starts within a pixel
+// budget, changes in 0.05 steps only, never right after a change (each one reallocates the post chain: a hitch), and a
+// scale that proved too slow becomes a ceiling, so it settles instead of see-sawing. Frames over 120 ms (loading a world,
+// compiling shaders) are not counted. #fps shows it; #noscale turns it off.
+// At its smallest scale (or where shrinking stopped helping) a machine still late gives up the costly passes one at a
+// time (QUALITY: World.setQuality), and takes them back, the last given up first, before it grows again; a pass that
+// proved too slow when taken back is not tried again for 30 s. A new world (another battle, scene or room) starts with
+// the scale and passes where they were but without the old set's limits: a light set after a heavy one climbs back in
+// seconds, not 5% every 30 s (tools/qa/governor.js)
+const QUALITY = ['', ' · no AO', ' · no AO, MSAA', ' · no AO, MSAA, bloom', ' · no AO, MSAA, bloom, half the grass'];
+// The player's 畫面品質 (src/quality.js) bounds it: the largest scale (max), the GPU ms aimed at (budget) and the passes
+// left off however much room there is (off: the level never taken back below it). 高 is the governor as it was.
+const perf = { slow: 0, wait: 1, grew: null, acc: 0, n: 0, scale: 0, max: 0, size: '', min: 0.6, cool: 0, fps: 0, gpu: 0, good: 0, ceil: 9, ceilAt: 0, floor: 0, miss: 0, before: 0, level: quality().off, lock: 0, lockAt: 0, tried: 0, scene: null };
+let BUDGET = quality().budget;   // GPU ms aimed at when there is room to grow (60 Hz leaves 16.7)
+const PIXELS = 2.6e6;   // start at most this many pixels
 const cap = q => capOf(q, window.innerWidth, window.innerHeight, window.devicePixelRatio);   // (the window's: quality.js capOf)
 function apply() {
   if (!world || /noscale/.test(location.hash)) return;
-  const q = quality(), k = cap(q); perf.level = q.off; world.setQuality(perf.level);
+  const q = quality(), k = cap(q); perf.level = q.off; world.setQuality(perf.level, q.bloomScale, q.reuseShadows);
   if (k !== perf.scale) { perf.scale = k; world.setScale(k); }
 }
-// a new pick: its scale and passes at once (the grass reads the pick itself, src/kit/terrain.js)
-onQuality(q => { if (!world) return; apply(); world.trimLamps(q.lamps); });
-// @qa job:governor   (tools/qa/governor.js feeds it made-up machines; tools/qa/scope.mjs)
-export function governor(ms) {
+// a phone's frame: the pick's render on a new window or world, the frame rate and the GPU ms measured for #fps only
+function hold(ms) {
   const size = innerWidth + 'x' + innerHeight + '@' + (window.devicePixelRatio || 1);   // (the window resized, or moved to another display: its own scale)
   if (size !== perf.size || !perf.scale) { perf.size = size; apply(); }
   if (perf.scene !== world.scene) { perf.scene = world.scene; apply(); }   // (a new world: the pick's passes on it)
   if (ms > 120) { perf.acc = perf.n = 0; world.takeGpu(); return; }   // (a world loading, programs built: not the frame rate)
   perf.acc += ms; perf.n++;
   if (perf.n >= 30) { perf.fps = 1000 * perf.n / perf.acc; perf.gpu = world.takeGpu(); perf.acc = perf.n = 0; }
+}
+const step = k => { const c = Math.min(perf.max, Math.max(perf.min, k)); return c > perf.max - 0.025 ? perf.max : Math.round(c * 20) / 20; };   // (in 0.05 steps, but the cap itself exact: a phone's 2.625, the screen's every pixel)
+// a new pick: its bounds at once (a lower one shrinks the scale and turns its passes off now; a higher one lets the
+// passes back and the scale climb with the headroom, from where it is)
+onQuality(q => {
+  if (HOLD) { if (world) { apply(); world.trimLamps(q.lamps); } return; }   // (a phone: the pick at once; the grass reads it itself)
+  BUDGET = q.budget; perf.max = cap(q); perf.level = q.off;
+  perf.ceil = 9; perf.floor = 0; perf.before = 0; perf.lock = 0; perf.tried = 0; perf.good = 0; perf.cool = 2;
+  if (!world) return; world.setQuality(perf.level); world.trimLamps(q.lamps);   // (the set's lamps: src/quality.js; the grass reads the pick itself, src/kit/terrain.js)
+  if (perf.scale) { const k = step(perf.scale); if (k !== perf.scale) { perf.scale = k; world.setScale(k); } }
+});
+// A frame over 120 ms is taken for a hitch (a world loading, programs built) and not counted; but SLOW of them in a row is
+// a machine slow on every frame, and there a window of 30 frames never fills: a Galaxy S21 (no GPU timer) drew the
+// prologue's lamp-lit hall at 217 ms a frame at full scale, and the governor never acted [the user's report, 2026-11-20].
+// Then the scale drops at once by the time over (pixels ~ scale², to about 40 ms a frame, at most halved), or at the
+// floor the next pass goes; the 30-frame windows take over once frames come under 120 ms. (tools/qa/governor.js)
+const SLOW = 5;
+function slowFrames(ms) {
+  perf.slow = 0;
+  const least = Math.max(perf.min, perf.floor), k = step(Math.max(least, perf.scale * Math.max(0.5, Math.sqrt(40 / ms))));
+  if (k < perf.scale - 1e-6) { perf.ceil = Math.max(least, Math.min(perf.ceil, perf.scale - 0.05)); perf.ceilAt = performance.now(); perf.good = 0; perf.scale = k; world.setScale(k); perf.cool = 1; }
+  else if (perf.level < QUALITY.length - 1) { world.setQuality(++perf.level); perf.good = 0; perf.cool = 1; }
+}
+// @qa job:governor   (tools/qa/governor.js feeds it made-up machines; tools/qa/scope.mjs)
+export function governor(ms) {
+  if (/noscale/.test(location.hash)) return;
+  if (HOLD) return hold(ms);
+  const size = innerWidth + 'x' + innerHeight + '@' + (window.devicePixelRatio || 1);   // (the window resized, or moved to another display: its own cap)
+  if (size !== perf.size) { perf.size = size; perf.max = cap(quality()); if (perf.scale && step(perf.scale) !== perf.scale) { perf.scale = step(perf.scale); world.setScale(perf.scale); } }
+  if (!perf.scale) { perf.scale = step(Math.min(perf.max, Math.sqrt(PIXELS / (window.innerWidth * window.innerHeight)))); world.setScale(perf.scale); perf.cool = 1; }
+  if (perf.scene !== world.scene) { perf.scene = world.scene; perf.ceil = 9; perf.floor = 0; perf.before = 0; perf.lock = 0; perf.wait = 1; world.setQuality(perf.level); }   // (a new world: its own limits)
+  if (ms > 120) { perf.acc = perf.n = perf.miss = 0; world.takeGpu(); if (++perf.slow >= SLOW) slowFrames(ms); return; }
+  perf.slow = 0;
+  perf.acc += ms; perf.n++; if (ms > 21) perf.miss++;
+  if (perf.n < 30) return;
+  const avg = perf.acc / perf.n, gpu = world.takeGpu(), missed = perf.miss >= 2; perf.fps = 1000 / avg; perf.gpu = gpu; perf.acc = perf.n = perf.miss = 0;
+  if (perf.cool > 0) { perf.cool--; return; }
+  let k = perf.scale;
+  if (perf.before && gpu != null) { if (gpu > perf.before.gpu * 0.85) perf.floor = perf.before.scale; perf.before = 0; }   // a drop that saved little: the cost is not in the pixels, stop shrinking
+  const now = performance.now(), least = Math.max(perf.min, perf.floor);
+  if (perf.lock && now - perf.lockAt > 30000) perf.lock = 0;
+  if (missed && perf.scale <= least + 1e-6 && perf.level < QUALITY.length - 1) {   // late at the smallest scale: give up the next pass
+    if (perf.tried && now - perf.tried < 10000) { perf.lock = perf.level + 1; perf.lockAt = now; }   // (one just taken back: too slow, leave it off a while)
+    perf.tried = 0; world.setQuality(++perf.level); perf.good = 0; perf.cool = 2; return;
+  }
+  if (!missed && perf.level > Math.max(perf.lock, quality().off) && (gpu != null ? gpu < BUDGET * 0.7 : avg < 17.6 && ++perf.good >= 6)) {   // room again: the last pass given up back first
+    perf.good = 0; perf.tried = now; world.setQuality(--perf.level); perf.cool = 2; return;
+  }
+  // frames missed. Without a timer, late right after a step up (within 8 s): back that one step, and the next try at
+  // it waits twice as long as the last (15 s, 30, 60, up to 2 min; a new world starts again at 15 s): a machine just over budget see-sawed, the step up
+  // late, down 20%, three steps up again, every 19 s (each change a hitch: tools/qa/governor.js)
+  if (missed && gpu == null && perf.grew && now - perf.grew.at < 8000) { k = perf.grew.from; perf.wait = Math.min(8, perf.wait * 2); }
+  else if (missed) k *= gpu != null && gpu > BUDGET ? Math.max(0.75, Math.sqrt(BUDGET / gpu)) : avg > 28 ? 0.8 : 0.9;
+  // (without a timer, the passes given up come back first: they and the growth counted on the same perf.good, and the
+  // growth's 4 reset it before the passes' 6, so they never came back [a phone, 2026-11-20: tools/qa/governor.js])
+  else if (gpu != null ? gpu < BUDGET * 0.8 : perf.level <= Math.max(perf.lock, quality().off) && avg < 17.6 && ++perf.good >= 4) { perf.good = 0; k = gpu != null ? Math.min(k * 1.15, k * Math.sqrt(BUDGET / gpu)) : k * 1.08;   // clear headroom
+    if (gpu != null && gpu < BUDGET * 0.5) perf.ceil = 9; }   // (under half the budget: a ceiling from a heavier stretch is stale)
+  if (k < perf.scale) { perf.ceil = Math.max(least, Math.min(perf.ceil, perf.scale - 0.05)); perf.ceilAt = performance.now(); perf.good = 0; }   // (never under the floor: late at the floor, it sank to 55% and held a light stretch after for minutes)
+  else if (perf.ceil < 9 && performance.now() - perf.ceilAt > (gpu != null ? 30000 : 15000 * perf.wait)) { perf.ceil += 0.05; perf.ceilAt = performance.now(); }   // a heavy stretch (a big spell) does not cap it for good (without a timer, which never sees the GPU idle to lift it at once, every 15 s: a phone back from the floor)
+  k = step(Math.max(Math.min(k, perf.ceil), perf.floor));
+  if (Math.abs(k - perf.scale) >= 0.05 - 1e-6) { if (k < perf.scale && gpu != null) perf.before = { gpu, scale: perf.scale }; perf.grew = k > perf.scale ? { from: perf.scale, at: now } : null; perf.scale = k; world.setScale(k); perf.cool = 2; }   // (one step: 0.7 - 0.65 is 0.0499999 in floats, and without a timer the scale stuck at 0.65 for good)
 }
 // the dev readout (index.html #fps, top left above the scene readout), twice a second: the frame rate, the CPU ms a frame
 // (this loop's own work, the render's calls included), the GPU ms (the governor's timer: - where there is none), the
@@ -1772,7 +1867,7 @@ function devTick(now, ms, cpu) {
 // the frame's own CPU ms, the mean since the last call (tools/qa/perf.js)
 const cpuAcc = { s: 0, n: 0 };
 export const cpuMs = () => { const v = cpuAcc.n ? cpuAcc.s / cpuAcc.n : null; cpuAcc.s = cpuAcc.n = 0; return v; };
-export const perfState = () => ({ fps: perf.fps, gpu: perf.gpu, scale: perf.scale, level: perf.level });
+export const perfState = () => ({ fps: perf.fps, gpu: perf.gpu, scale: perf.scale, ceil: perf.ceil, floor: perf.floor, level: perf.level });
 // one frame that throws must not stop the game: the loop asks for its next frame only at its end, so an exception used to end
 // it for good (the view frozen, the camera still, every wait() hung, while a scene's own clock ran on: the user's report,
 // scenes 20-22). Each part of a frame is guarded; each distinct error is reported once (console.error: a page error to QA)
@@ -1794,9 +1889,9 @@ export function frame(now) {
     const f = G.active && actorOf(G.active) ? actorOf(G.active).pos : cam.target;   // see-through follows the acting unit, never the cursor
     world.turnLight(cam.turn); VIEW.turn = cam.turn; world.shadowsLive = tweens.length > 0 || Math.abs(cam.turn - cam.user.yaw) > 1e-3; for (const a of actors.values()) if (a.walking) world.shadowsLive = true;   // anything animating (a walk, a blow): shadows every frame, or they trail the sprites at half rate
     world.update(dt, gameT);
-    vfx.update(dt, gameT); if (!world.calm) vfx.ambient(dt, cam.target);
+    vfx.update(dt, gameT);   // (no motes drifting round the view: the user's call, 2026-11-22, tools/qa/motes.js)
     vfx.add.mat.uniforms.uScale.value = vfx.soft.mat.uniforms.uScale.value = world.renderer.domElement.height / (2 * Math.tan(world.camera.fov * Math.PI / 360));
-    for (const a of actors.values()) a.update(gameT, world.camera, cam.yaw, cam.pitch);
+    for (const a of actors.values()) { a.front = onChest(a) ? 0.55 : 0; a.update(gameT, world.camera, cam.yaw, cam.pitch); }   // (one standing on a chest drawn in front of its box: Actor front)
     obstruct(dt);
     tiles.update(gameT); activeMark.update(gameT, G.active ? actorOf(G.active) : null); targetMark.update(gameT);
     ui.layout(project, [...actors.values()], dt, !$('hud').classList.contains('hidden'));
@@ -1841,7 +1936,7 @@ export function boot() {
   window.addEventListener('resize', resize); resize();
   bank = new SpriteBank(); ui = new UI(bank); cam = new Cam(world.camera);
   setupInput();
-  window.__remake = { G, R, actors, cam, tiles, C, cellInfo, roofed, whole, pick: (x, y) => pick({ clientX: x, clientY: y }), cellLevel: levelY, vfx, world, W: world, push, opts, castSpell, scripted, syncActors, placeActor, walkActor, standAt, isFlier, groundLevels: () => groundLevels(), levelUpAnim, enterRoom, set: () => FX.look && FX.look.set, clock: () => gameT, levelPose: LEVEL_POSE, groundLight, measureLight, freeze: on => { frozen = !!on; }, step: dt => new Promise(res => { frozen = true; stepDt = dt; stepDone = res; }), bank, doAttack, useItem, openChest, strikeChest, swingAt, popChest, tileCenter, actorOf, perfState, downCheck, squaresCold };
+  window.__remake = { G, R, actors, cam, tiles, C, cellInfo, roofed, whole, pick: (x, y) => pick({ clientX: x, clientY: y }), cellLevel: levelY, vfx, world, W: world, push, opts, castSpell, scripted, syncActors, placeActor, walkActor, standAt, isFlier, groundLevels: () => groundLevels(), levelUpAnim, enterRoom, set: () => FX.look && FX.look.set, clock: () => gameT, levelPose: LEVEL_POSE, groundLight, measureLight, freeze: on => { frozen = !!on; }, step: dt => new Promise(res => { frozen = true; stepDt = dt; stepDone = res; }), bank, doAttack, useItem, openChest, strikeChest, swingAt, popChest, tileCenter, actorOf, perfState, downCheck, squaresCold, cursor: () => cursorTile && [...cursorTile] };
   requestAnimationFrame(frame);
 }
 // build the world for the loaded battle (R.loadBattle first) and load its sprites; again for every new battle

@@ -197,7 +197,7 @@ function army(E, ev, clock) {
 function native(E, ev, clock) { if (ev.name === 'possess') possess(E, ev, clock); else if (ev.name === 'redden') redden(E, ev, clock); else if (ev.name === 'army') army(E, ev, clock); }
 
 export default {
-  build, native, ground: (x, z) => land ? land.at(x, z) : 0, particles: 'fireflies',
+  build, native, ground: (x, z) => land ? land.at(x, z) : 0,
   mood: { bg: 0x0c1428, voidCol: false, fog: 0x101a34, fogD: 0.03, sky: 0x8aa4dc, under: 0x241c30, hemi: 0.75,
     sun: 0xb0c4ff, sunI: 2.0, sunDir: [0.4, 0.8, -0.35], sat: 1.0, exposure: 1.05, bloom: 0.6, aoR: 0.8,
     env: { top: 0x2a3a6a, mid: 0x18203a, low: 0x0a0a12, lights: [[4, 8, -6, 0xc0d0ff, 3]] } },

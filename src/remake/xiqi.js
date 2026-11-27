@@ -86,7 +86,7 @@ async function build(E, FX) {
 }
 
 const XIQI = {
-  build, particles: 'dust',
+  build,
   // the floor, the dais, the stairs; where the hall has no floor (behind its walls, past its south wall), the dark below
   ground: (x, z) => { const i = Math.floor(x * 4), j = Math.floor(z * 4), v = i >= 0 && j >= 0 && i < 96 && j < 100 ? LV.H[j * 96 + i] : NaN;
     return isNaN(v) && !LV.ramps.some(r => x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1) ? BASE : LV.at(x, z); },

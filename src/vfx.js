@@ -104,6 +104,7 @@ const PFS = `varying vec4 vCol; varying float vShape;
       a = 1.0 - smoothstep(0.3, 0.46, d);   // (its own colour: brightened in the middle, added light burnt it to white)
     } else a = (1.0 - smoothstep(0.0, 0.5, d)) * (vShape < -0.5 ? 1.0 : (0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.22, d))));
     if (a < 0.01) discard; gl_FragColor = vec4(rgb, vCol.a * a); }`;
+const blinkAt = p => { const t = ((p.age / p.blink + p.ph) % 1 + 1) % 1; return 0.04 + 0.96 * (t < 0.55 ? Math.sin(Math.PI * t / 0.55) ** 1.5 : 0); };
 class Particles {
   constructor(scene, n, blending) {
     this.n = n; this.list = [];
@@ -147,7 +148,8 @@ class Particles {
       const fade = Math.min(1, p.age / p.fadeIn) * (1 - k * k) * gone;
       const j = w++;
       this.pos[j * 3] = p.x; this.pos[j * 3 + 1] = p.y; this.pos[j * 3 + 2] = p.z;
-      const flick = p.flicker ? 0.6 + 0.4 * Math.sin(p.age * 40 + p.ph) : 1;
+      // blink: a firefly's slow glow, alight for the first 55% of each period (rising and falling) and nearly dark the rest
+      const flick = p.blink ? (p.lit = blinkAt(p)) : p.flicker ? 0.6 + 0.4 * Math.sin(p.age * 40 + p.ph) : 1;
       this.col[j * 4] = p.r * flick; this.col[j * 4 + 1] = p.gg * flick; this.col[j * 4 + 2] = p.b * flick; this.col[j * 4 + 3] = p.a * fade;
       this.size[j] = p.size1 == null ? p.size : p.size + (p.size1 - p.size) * k; this.shape[j] = p.spin ? Math.floor(p.shape || 2) + (((p.ph || 0) + p.age * p.spin) % 1 + 1) % 1 * 0.999 : p.shape;   // (spin: a leaf turning)
       L[w - 1] = p;
@@ -523,9 +525,5 @@ export class VFX {
     sc.dark += (sc.darkTarget - sc.dark) * (1 - Math.exp(-dt * 3)); sc.bars += (sc.barsTarget - sc.bars) * (1 - Math.exp(-dt * 4)); sc.heat += (sc.heatTarget - sc.heat) * (1 - Math.exp(-dt * 4));
     const gr = this.world.grade.uniforms;
     gr.uFlash.value = sc.flash; gr.uFlashCol.value.copy(sc.flashCol); gr.uChroma.value = sc.chroma; gr.uDark.value = sc.dark; gr.uDarkCol.value.copy(sc.darkCol); gr.uBars.value = sc.bars; gr.uHeat.value = sc.heat;
-  }
-  ambient(dt, center) {
-    // drifting dust motes in the sunlight (no falling leaves: a battle's set adds those when it wants them, the user's call)
-    if (Math.random() < dt * 9) this.spark(center.x + rand(-9, 9), rand(0.3, 3), center.z + rand(-6, 6), { vx: rand(-0.15, 0.05), vy: rand(-0.03, 0.05), vz: rand(-0.05, 0.05), life: rand(3, 6), size: rand(0.03, 0.05), r: 1, gg: 0.92, b: 0.7, a: 0.5, shape: 0, fadeIn: 1, wob: 0.1, ph: rand(0, 6) });
   }
 }

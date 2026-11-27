@@ -1,11 +1,12 @@
 // 女媧's temple in heaven (map 004fb4), remade: celestial jade tiles, a blue carpet with a mandala inlaid in gold, the
-// tiered altar with a green-jade statue of 女媧 in a golden halo between her 童子 and 童女, offerings; lacquer columns and
+// tiered altar with a green-jade statue of 女媧 in an ivory halo between her 童子 and 童女, offerings; lacquer columns and
 // lattice under swagged gold valances, curtains tied back; six cold lacquered cauldrons; the floor ends in
 // a marble balustrade over a sea of clouds.
 import * as THREE from 'three';
 import * as T from '../kit/tex.js';
 import { Levels, mats, box, pillar, latticeWall, curtain, shade, merged } from '../kit/parts.js';
 import { craneBird, flap } from './title.js';
+import { altarStatues } from './temple-statues.js';
 import { darken } from '../cutfx.js';
 
 // one level floor: the original's step across row 4.6 is left out [the user's call: it divided the room in two]
@@ -23,155 +24,6 @@ function mandalaTex() {
     for (let k = 0; k < 12; k++) { g.save(); g.rotate(k * Math.PI / 6 + 0.26); g.beginPath(); g.moveTo(0, -0.16 * n); g.quadraticCurveTo(0.06 * n, -0.23 * n, 0, -0.29 * n); g.quadraticCurveTo(-0.06 * n, -0.23 * n, 0, -0.16 * n); g.fill(); g.restore(); }
     g.beginPath(); g.arc(0, 0, 0.06 * n, 0, 7); g.fill();
   });
-}
-function haloTex() {
-  return disc((g, n) => {
-    const c = n / 2, gr = g.createRadialGradient(c, c, 0, c, c, c);
-    gr.addColorStop(0, 'rgba(255,250,230,1)'); gr.addColorStop(0.55, 'rgba(255,236,180,0.95)'); gr.addColorStop(0.62, 'rgba(255,210,120,1)'); gr.addColorStop(0.66, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(255,220,150,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, n, n);
-    g.strokeStyle = 'rgba(220,160,60,0.9)'; g.lineWidth = n * 0.008; for (let k = 0; k < 32; k++) { const a = k * Math.PI / 16; g.beginPath(); g.moveTo(c + Math.cos(a) * n * 0.33, c + Math.sin(a) * n * 0.33); g.lineTo(c + Math.cos(a) * n * 0.45, c + Math.sin(a) * n * 0.45); g.stroke(); }
-  }, 512);
-}
-// the statues, carved in white marble [the user's choice; the original's are green jade], edged in gold so their
-// forms read from afar.
-// 女媧 sits cross-legged on her lotus as in the original: her robe draped over the petals, long sleeves hanging from the
-// elbows to either side, hands joined at the lap round the five-coloured stone she mended the sky with (五色石,
-// glowing); a high chignon of two upright buns with a gilt diadem and hairpins; her celestial shawl (披帛) swung out
-// in a loop at each shoulder and trailing down past the lotus. s: scale (seated, about 0.62 s high)
-const band = (curve, w0, w1, n = 64) => {   // a flat strip of silk along a curve, its width turned to face the viewer
-  const pos = [], idx = [], uv = [];
-  for (let i = 0; i <= n; i++) {
-    const u = i / n, p0 = curve.getPointAt(u), tg = curve.getTangentAt(u), sd = new THREE.Vector3(0, 0, 1).cross(tg).normalize().multiplyScalar(w0 + (w1 - w0) * u);
-    pos.push(p0.x - sd.x, p0.y - sd.y, p0.z - sd.z, p0.x + sd.x, p0.y + sd.y, p0.z + sd.z); uv.push(u * 4, 0, u * 4, 0.15);
-    if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
-};
-function maker(mat, s) {
-  const g = new THREE.Group(), V = (x, y, z) => new THREE.Vector3(x * s, y * s, z * s);
-  const add = (geo, m = mat, at = [0, 0, 0], sc = [1, 1, 1], rot = [0, 0, 0]) => { const o = shade(new THREE.Mesh(geo, m)); o.position.copy(V(...at)); o.scale.set(...sc); o.rotation.set(...rot); g.add(o); return o; };
-  const lathe = (pts, n = 48) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r * s, y * s)), n);
-  const tube = (pts, r, m = mat) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => V(...p))), 20, r * s, 10), m);
-  const pleat = (geo, top, depth, folds) => {   // folds deepening towards the hem
-    const P = geo.attributes.position;
-    for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), r = Math.hypot(x, z); if (r < 1e-4) continue; const down = Math.max(0, 1 - P.getY(i) / s / top), k = 1 + depth * Math.cos(Math.atan2(z, x) * folds) * down * down; P.setXYZ(i, x * k, P.getY(i), z * k); }
-    geo.computeVertexNormals(); return geo;
-  };
-  return { g, V, add, lathe, tube, pleat };
-}
-function statue(mat, gold, stone, s) {
-  const { g, V, add, lathe, tube, pleat } = maker(mat, s), silk = mat.clone(); silk.side = THREE.DoubleSide;
-  // the crossed legs under the robe, the robe's hem falling over the lotus's front in folds
-  add(new THREE.SphereGeometry(0.1 * s, 32, 16), mat, [0, 0.06, 0.02], [2.05, 0.6, 1.25]);
-  const drape = new THREE.CylinderGeometry(0.2 * s, 0.24 * s, 0.13 * s, 48, 4, true, -Math.PI * 0.55, Math.PI * 1.1), P = drape.attributes.position;
-  for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), a = Math.atan2(x, z), down = 0.5 - P.getY(i) / (0.13 * s), k = 1 + 0.06 * Math.cos(a * 14) * down; P.setXYZ(i, x * k, P.getY(i), z * k); }
-  drape.computeVertexNormals(); add(drape, silk, [0, 0.0, 0.02]);
-  add(new THREE.TorusGeometry(0.235 * s, 0.006 * s, 6, 48, Math.PI * 1.1), gold, [0, -0.062, 0.02], [1, 1, 1], [Math.PI / 2, 0, Math.PI * 0.45]);   // its gilt hem
-  // the body: slim, upright, smooth shoulders; crossed lapels edged in gold, a sash, a beaded necklace (瓔珞)
-  add(pleat(lathe([[0, 0.08], [0.1, 0.08], [0.094, 0.15], [0.08, 0.24], [0.086, 0.3], [0.078, 0.345], [0.045, 0.378], [0, 0.383]], 48), 0.2, 0.04, 10));
-  add(new THREE.SphereGeometry(0.1 * s, 24, 12), mat, [0, 0.345, 0], [1.15, 0.38, 0.62]);
-  add(new THREE.TorusGeometry(0.095 * s, 0.01 * s, 8, 40), gold, [0, 0.13, 0], [1, 1, 0.8], [Math.PI / 2, 0, 0]);
-  for (const sd of [-1, 1]) {
-    const lap = new THREE.CatmullRomCurve3([V(sd * 0.06, 0.37, 0.02), V(sd * 0.035, 0.3, 0.07), V(-sd * 0.01, 0.22, 0.08), V(-sd * 0.04, 0.14, 0.07)]);
-    add(new THREE.TubeGeometry(lap, 24, 0.007 * s, 6), gold);
-  }
-  const neck = new THREE.CatmullRomCurve3([V(-0.07, 0.35, 0.03), V(-0.04, 0.29, 0.075), V(0, 0.265, 0.085), V(0.04, 0.29, 0.075), V(0.07, 0.35, 0.03)]);
-  for (let k = 0; k <= 16; k++) add(new THREE.SphereGeometry(0.008 * s, 8, 6), gold, neck.getPointAt(k / 16).divideScalar(s).toArray());
-  add(new THREE.SphereGeometry(0.014 * s, 10, 8), gold, [0, 0.25, 0.088], [1, 1.4, 0.7]);   // its pendant
-  for (const sd of [-1, 1]) {
-    // the wide sleeve, falling from the shoulder to the lap in one drape, flattened, a gilt cuff; the forearm and hand out of it to the front
-    add(new THREE.CylinderGeometry(0.048 * s, 0.115 * s, 0.33 * s, 28, 1, true), silk, [sd * 0.16, 0.18, 0.04], [1, 1, 0.55], [0.12, 0, sd * 0.3]);
-    add(new THREE.TorusGeometry(0.115 * s, 0.006 * s, 6, 32), gold, [sd * 0.207, 0.022, 0.06], [1, 0.55, 1], [Math.PI / 2 + 0.12, 0, sd * 0.3]);
-    tube([[sd * 0.14, 0.2, 0.06], [sd * 0.08, 0.19, 0.11], [sd * 0.03, 0.2, 0.13]], 0.026);
-  }
-  add(new THREE.SphereGeometry(0.03 * s, 14, 10), mat, [0, 0.19, 0.14], [1.3, 0.9, 0.9]);                                   // hands joined
-  add(new THREE.IcosahedronGeometry(0.035 * s, 0), stone, [0, 0.235, 0.15]);                                                 // the five-coloured stone
-  add(new THREE.CylinderGeometry(0.024 * s, 0.028 * s, 0.045 * s, 12), mat, [0, 0.405, 0]);                                // neck
-  add(new THREE.SphereGeometry(0.058 * s, 24, 18), mat, [0, 0.465, 0.005], [0.9, 1.1, 0.95]);                               // head
-  add(new THREE.SphereGeometry(0.061 * s, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), mat, [0, 0.47, -0.006], [0.96, 1.1, 1]);   // hair, swept up
-  add(new THREE.SphereGeometry(0.04 * s, 16, 12), mat, [0, 0.545, -0.012], [1, 0.9, 1]);                                     // the chignon's root
-  for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.034 * s, 16, 12), mat, [sd * 0.036, 0.6, -0.02], [0.7, 1.35, 0.8], [0, 0, sd * 0.3]); add(new THREE.TorusGeometry(0.024 * s, 0.005 * s, 6, 16), gold, [sd * 0.03, 0.575, -0.02], [1, 1, 1], [Math.PI / 2, 0, sd * 0.3]); }   // its two upright buns, bound in gold
-  add(new THREE.TorusGeometry(0.056 * s, 0.008 * s, 8, 32, Math.PI), gold, [0, 0.505, 0.006], [1, 1, 1], [-0.3, 0, 0]);       // diadem
-  add(new THREE.ConeGeometry(0.02 * s, 0.05 * s, 4), gold, [0, 0.555, 0.04], [1, 1, 0.4], [0.3, 0, 0]);                       // its jewel, a flame
-  for (const sd of [-1, 1]) { add(new THREE.CylinderGeometry(0.004 * s, 0.004 * s, 0.13 * s, 6), gold, [sd * 0.03, 0.56, 0.0], [1, 1, 1], [0, 0, sd * 1.1]); add(new THREE.SphereGeometry(0.009 * s, 8, 6), gold, [sd * 0.088, 0.53, 0.0]); }   // hairpins
-  // the shawl: from behind the neck over each shoulder, out in a loop, in by the sleeve and down past the lotus
-  for (const sd of [-1, 1]) {
-    const c = new THREE.CatmullRomCurve3([V(0, 0.37, -0.05), V(sd * 0.11, 0.39, -0.03), V(sd * 0.26, 0.46, -0.01), V(sd * 0.33, 0.34, 0.02), V(sd * 0.27, 0.2, 0.06), V(sd * 0.26, 0.04, 0.09), V(sd * 0.33, -0.08, 0.08), V(sd * 0.4, -0.14, 0.05)]);
-    add(band(c, 0.02 * s, 0.03 * s), silk);
-    const e = new THREE.CatmullRomCurve3(c.getPoints(40).map(p => p.clone().add(new THREE.Vector3(0, 0, 0.003))));
-    add(new THREE.TubeGeometry(e, 64, 0.003 * s, 4), gold);   // its gilt edge
-  }
-  return g;
-}
-// her two attendants, carved as children in the same marble (a big head on a short body), not robed like grown-ups:
-// the 童子 (boy) on the left, his crown shaved but for two little knobs of hair (總角) and a forelock, a straight
-// knee-length tunic tied at the side with a sash, loose trousers gathered at the ankle, a horsetail whisk (拂塵) held
-// across his joined hands; the 童女 (girl) on the right, twin buns high on her head with ribbons trailing to her
-// shoulders, a fringe, a long pleated skirt, a dish of peaches held up in both hands. s: height; kind: 'boy' | 'girl'
-function child(mat, gold, s, kind) {
-  const { g, V, add, lathe, tube, pleat } = maker(mat, s), boy = kind === 'boy', hy = 0.78, hr = 0.12;
-  if (boy) {
-    for (const sd of [-1, 1]) {
-      add(lathe([[0, 0.03], [0.04, 0.03], [0.048, 0.06], [0.056, 0.12], [0.058, 0.22], [0, 0.22]], 24), mat, [sd * 0.062, 0, 0]);   // trouser leg below the tunic
-      add(new THREE.TorusGeometry(0.041 * s, 0.008 * s, 6, 20), gold, [sd * 0.062, 0.05, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);          // gathered at the ankle
-      add(new THREE.SphereGeometry(0.038 * s, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat, [sd * 0.068, 0, 0.02], [0.9, 0.8, 1.5], [0, sd * 0.2, 0]);   // shoe
-    }
-    add(pleat(lathe([[0, 0.19], [0.128, 0.19], [0.132, 0.21], [0.126, 0.32], [0.12, 0.46], [0.114, 0.56], [0.066, 0.625], [0, 0.63]], 48), 0.4, 0.03, 8));   // the tunic, straight
-    add(new THREE.TorusGeometry(0.13 * s, 0.006 * s, 6, 40), gold, [0, 0.192, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);                       // its gilt hem
-    add(new THREE.SphereGeometry(0.03 * s, 12, 10), mat, [0.09, 0.42, 0.08]);                                                             // the sash's knot, at the side
-    for (const [dx, rz] of [[0.085, 0.15], [0.105, -0.1]]) add(new THREE.BoxGeometry(0.028 * s, 0.17 * s, 0.01 * s), mat, [dx, 0.33, 0.1], [1, 1, 1], [-0.1, 0.5, rz]);
-    for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.026 * s, 0.17 * s, 0.012 * s), gold, [sd * 0.034, 0.56, 0.108], [1, 1, 1], [-0.35, 0, sd * 0.62]);   // the crossed collar, gilt
-  } else {
-    add(pleat(lathe([[0, 0], [0.16, 0], [0.172, 0.02], [0.16, 0.08], [0.138, 0.24], [0.12, 0.4], [0.112, 0.48], [0, 0.49]], 96), 0.48, 0.07, 14));   // skirt
-    add(new THREE.TorusGeometry(0.168 * s, 0.006 * s, 6, 48), gold, [0, 0.012, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);                        // its gilt hem
-    add(lathe([[0, 0.47], [0.112, 0.47], [0.108, 0.54], [0.098, 0.6], [0.058, 0.635], [0, 0.64]]));                                          // bodice
-    add(new THREE.TorusGeometry(0.114 * s, 0.011 * s, 8, 40), gold, [0, 0.48, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);                         // sash
-  }
-  for (const sd of [-1, 1]) {   // shoulders and arms bent to the front; short wide sleeves
-    add(new THREE.SphereGeometry(0.052 * s, 16, 12), mat, [sd * 0.098, 0.59, 0], [1, 0.75, 0.9]);
-    const hand = boy ? [sd * 0.02, 0.5, 0.15] : [sd * 0.05, 0.53, 0.15];
-    tube([[sd * 0.105, 0.59, 0], [sd * 0.14, 0.52, 0.03], [sd * 0.09, 0.49, 0.1], hand], 0.034);
-    add(new THREE.CylinderGeometry(0.038 * s, 0.07 * s, 0.13 * s, 20, 1, true), mat, [sd * 0.12, 0.47, 0.09], [1, 1, 0.6], [0.2, 0, sd * 0.45]);
-    add(new THREE.TorusGeometry(0.07 * s, 0.005 * s, 6, 24), gold, [sd * 0.135, 0.41, 0.1], [1, 0.6, 1], [Math.PI / 2 + 0.2, 0, sd * 0.45]);
-  }
-  if (boy) {
-    add(new THREE.SphereGeometry(0.034 * s, 14, 10), mat, [0, 0.5, 0.155], [1.25, 1, 0.85]);                                                // hands joined
-    add(new THREE.CylinderGeometry(0.008 * s, 0.008 * s, 0.2 * s, 8), gold, [0.0, 0.53, 0.17], [1, 1, 1], [0.3, 0, -0.7]);                    // the whisk's handle
-    tube([[0.07, 0.6, 0.2], [0.13, 0.6, 0.19], [0.17, 0.52, 0.16], [0.18, 0.4, 0.14]], 0.02);                                                // its horsetail, over his arm
-  } else {
-    add(new THREE.CylinderGeometry(0.085 * s, 0.06 * s, 0.018 * s, 24), gold, [0, 0.55, 0.17]);                                             // the dish of peaches
-    const peach = new THREE.MeshStandardMaterial({ color: 0xf0a060, roughness: 0.55, emissive: 0x401808 });
-    for (const [x, z] of [[-0.032, 0.16], [0.032, 0.16], [0, 0.195]]) add(new THREE.SphereGeometry(0.028 * s, 12, 8), peach, [x, 0.578, z], [1, 1.1, 1]);
-  }
-  add(new THREE.CylinderGeometry(0.03 * s, 0.034 * s, 0.05 * s, 12), mat, [0, 0.655, 0]);   // neck
-  add(new THREE.SphereGeometry(hr * s, 28, 20), mat, [0, hy, 0.005], [0.96, 1.0, 0.96]);     // the round head of a child
-  for (const sd of [-1, 1]) add(new THREE.SphereGeometry(0.02 * s, 10, 8), mat, [sd * hr * 0.95, hy - 0.01, 0.0], [0.5, 1, 0.8]);   // ears
-  if (boy) {
-    for (const sd of [-1, 1]) {   // two little knobs of hair on the crown (總角), bound in gold
-      add(new THREE.SphereGeometry(0.03 * s, 14, 10), mat, [sd * 0.04, hy + hr * 0.97, 0.01]);
-      add(new THREE.TorusGeometry(0.022 * s, 0.006 * s, 6, 16), gold, [sd * 0.037, hy + hr * 0.86, 0.01], [1, 1, 1], [Math.PI / 2, 0, -sd * 0.3]);
-    }
-    add(new THREE.SphereGeometry(0.038 * s, 12, 8), mat, [0, hy + hr * 0.7, hr * 0.72], [1.1, 0.5, 0.55], [-0.6, 0, 0]);   // the forelock
-  } else {
-    add(new THREE.SphereGeometry((hr + 0.006) * s, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), mat, [0, hy + 0.002, -0.006], [1, 1.02, 1]);   // hair
-    add(new THREE.SphereGeometry(0.058 * s, 16, 10, 0, Math.PI, 0, Math.PI / 2), mat, [0, hy + hr * 0.6, hr * 0.55], [1.25, 0.6, 0.7], [-0.4, 0, 0]);   // fringe
-    for (const sd of [-1, 1]) {
-      add(new THREE.SphereGeometry(0.048 * s, 16, 12), mat, [sd * 0.125, hy + 0.035, -0.02], [0.9, 1, 1]);                              // twin buns at the sides
-      add(new THREE.TorusGeometry(0.04 * s, 0.008 * s, 6, 24), gold, [sd * 0.105, hy + 0.035, -0.02], [1, 1, 1], [0, Math.PI / 2, 0]);   // tied with gold
-      add(band(new THREE.CatmullRomCurve3([V(sd * 0.14, hy + 0.01, -0.03), V(sd * 0.16, hy - 0.07, -0.04), V(sd * 0.15, hy - 0.16, -0.03)]), 0.012 * s, 0.016 * s, 16), gold);   // ribbons
-    }
-  }
-  return g;
-}
-// a lotus throne in gilt: a drum ringed by two tiers of upturned petals; r: radius
-function lotus(gold, r, h) {
-  const g = new THREE.Group();
-  g.add(shade(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8, r * 0.9, h, 32), gold)));
-  for (const [tier, n, rr, y, tilt] of [[0, 16, 1, -0.1, 0.5], [1, 16, 0.86, 0.3, 0.75]]) for (let k = 0; k < n; k++) {
-    const a = (k + tier * 0.5) / n * Math.PI * 2, p = shade(new THREE.Mesh(new THREE.SphereGeometry(r * 0.2, 12, 8), gold));
-    p.scale.set(0.8, 1.3, 0.35); p.position.set(Math.cos(a) * r * rr, y * h, Math.sin(a) * r * rr); p.rotation.set(0, -a + Math.PI / 2, 0); p.rotateX(-tilt); g.add(p);
-  }
-  return g;
 }
 // the braziers, after the original's: a purple cauldron, a low round belly with a band of key-fret, a wide flaring
 // mouth gilt at the lip (cold: dark ash inside, no fire), on three cabriole legs that curl out at the foot, with two
@@ -233,25 +85,29 @@ async function build(E, FX) {
     geo.computeVertexNormals(); S.add(shade(new THREE.Mesh(geo, M.silk)));
   }
   S.add(curtain(M, 0.3, 1.6, 2.15, UP + 3.0, 2.9, 'l', 4), curtain(M, 6.4, 7.7, 2.15, UP + 3.0, 2.9, 'r', 4));
-  // the altar: a tiered marble table, the red altar cloth, offerings; the statue in its halo on a lotus plinth
+  // the altar: a tiered marble table, the red altar cloth, offerings; the jade figures on the two shelves
   const alt = new THREE.Group(), y0 = UP;
   alt.add(box(marbleM, 2.6, y0, 1.85, 5.4, y0 + 0.28, 3.05), box(M.gold, 2.58, y0 + 0.28, 1.83, 5.42, y0 + 0.31, 3.07));
   alt.add(box(marbleM, 3.4, y0 + 0.31, 1.85, 4.6, y0 + 0.55, 2.6), box(M.gold, 3.38, y0 + 0.55, 1.83, 4.62, y0 + 0.58, 2.62));
   const cloth = T.material(T.silk(0xc81818), { sheen: 1, sheenColor: new THREE.Color(1, 0.5, 0.4), side: THREE.DoubleSide });
   const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), cloth); cl.position.set(4, y0 + 0.06 + 0.25 - 0.02, 3.06); alt.add(cl);
   alt.add(box(M.gold, 3.55, y0 + 0.04, 3.065, 4.45, y0 + 0.08, 3.075));
-  const jadeG = T.material(T.marble(0xf7f4ee, 0xbab2aa, 2), { clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 0.6 }, [0.5, 0.5]);   // white marble [the user's choice; the original's are green]
-  const stone = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.1, flatShading: true, toneMapped: false });
-  stone.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor;'); };
-  const throne = lotus(M.gold, 0.3, 0.14); throne.position.set(4, y0 + 0.65, 2.2); alt.add(throne);
-  const st = statue(jadeG, M.gold, stone, 1.3); st.position.set(4, y0 + 0.78, 2.2); alt.add(st);
-  st.traverse(o => { if (o.isMesh && o.material === stone) { const c = [], P = o.geometry.toNonIndexed(); for (let i = 0; i < P.attributes.position.count; i++) c.push(...[[1, 0.3, 0.2], [1, 0.85, 0.3], [0.3, 0.9, 0.5], [0.35, 0.55, 1], [0.95, 0.95, 1]][Math.floor(i / 3) % 5]); P.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); o.geometry = P; } });
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(0.75, 48), new THREE.MeshBasicMaterial({ map: haloTex(), transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(1.4, 1.25, 1.0) }));
-  halo.position.set(4, y0 + 1.45, 1.95); alt.add(halo);
-  for (const [x, kind] of [[3.05, 'boy'], [4.95, 'girl']]) {   // 童子 and 童女
-    const t = lotus(M.gold, 0.2, 0.08); t.position.set(x, y0 + 0.35, 2.25); alt.add(t);
-    const a = child(jadeG, M.gold, 0.8, kind); a.position.set(x, y0 + 0.39, 2.25); a.rotation.y = (x < 4 ? 0.3 : -0.3); alt.add(a);
-  }
+  const [boy, nuwa, girl] = await altarStatues();
+  nuwa.position.set(4, y0 + 0.58, 2.34);
+  boy.position.set(3.14, y0 + 0.31, 2.52);
+  girl.position.set(4.86, y0 + 0.31, 2.52);
+  alt.add(boy, nuwa, girl);
+  // The original's plain ivory disc sits immediately behind the carving,
+  // with a fine jade rim and enough headroom for the two open crown loops.
+  const halo = new THREE.Group();
+  halo.add(new THREE.Mesh(new THREE.CircleGeometry(.68, 80), new THREE.MeshStandardMaterial({
+    color: 0xe4ebdb, emissive: 0xa3ba9d, emissiveIntensity: .18, roughness: .72
+  })));
+  halo.add(new THREE.Mesh(new THREE.TorusGeometry(.68,.014,8,80), new THREE.MeshStandardMaterial({color:0x6c906e,roughness:.65})));
+  halo.rotation.x = -.16;
+  halo.scale.y = 1.09;
+  halo.position.set(4, y0 + 1.29, 2.10);
+  alt.add(halo);
   const peach = new THREE.MeshStandardMaterial({ color: 0xf09a50, roughness: 0.6, emissive: 0x401808 });
   for (const [x, z] of [[3.5, 2.75], [3.65, 2.8], [3.58, 2.68]]) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), peach); p.position.set(x, y0 + 0.36, z); alt.add(p); }
   const porc = T.material(T.jade(0xf4f6ff), { clearcoat: 1 });
@@ -317,7 +173,7 @@ function heaven(E) {
 }
 
 export default {
-  build, ground: (x, z) => LV.at(x, z), particles: 'sparkles',
+  build, ground: (x, z) => LV.at(x, z),
   native(E, ev, clock) { if (ev.name === 'redden') darken(E, ev, clock); },   // (scene 65: heaven sinks to dark before the closing words, 0x21732)
   // [design, the user's: the pink void did not read as heaven] a sea of sunlit cloud: ivory tops with a golden rim,
   // azure folds, deep blue in the gaps, a warm haze toward the horizon

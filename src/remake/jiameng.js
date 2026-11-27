@@ -19,7 +19,6 @@ import * as T from '../kit/tex.js';
 import { Levels, mats, box, shade, merged, latticeWall, curtain, screen, ding } from '../kit/parts.js';
 import { readLayout, grass, CL } from '../kit/terrain.js';
 import { hipRoof, groundTex } from './citygate.js';
-import { G, D } from '../rules.js';
 
 const MW = 24, MH = 30, DECK = 0, WATER = -1.15, HOVER = -0.21,   // HOVER: the water's walking height, where a flier over it hangs (just under the band that reads as open ground, tools/qa/sets.js)
   BASE = -3, RAMP = 0.5, WALL = 2.8, GATE_EAVE = 1.65;
@@ -175,8 +174,8 @@ async function build(E, FX) {
   gatehouse(S);
   // the bridge, row by row, from the way through the front to the bank; the posts and kerbs carry on over the front and
   // onto the bank
+  // The bridge starts intact on each load. The battle's round hook breaks rows after staging.
   for (let y = FRONT; y <= 28; y++) { const g = bridgeRow(y); if (y < ROW0 || y > ROW1) g.remove(g.userData.logs); S.add(g); rows.set(y, g); }
-  for (let y = ROW0; y <= ROW1; y++) if (D.n === 23 && G.terrain && G.terrain[y] && G.terrain[y][BX0] === 2) breakRow(y, 1);   // (a battle loaded with rows already broken)
   // the bank: grass down to the water, an earthen edge, white flowers along it
   const bank = new THREE.Mesh(new THREE.PlaneGeometry(MW + 30, 8, 60, 16).rotateX(-Math.PI / 2), m.turf); bank.position.set(MW / 2, DECK - 0.01, BANK + 4); bank.receiveShadow = true;
   const bp = bank.geometry.attributes.position; for (let i = 0; i < bp.count; i++) { const x = bp.getX(i) + MW / 2, z = bp.getZ(i) + BANK + 4; bp.setY(i, bankAt(x, z) - DECK + (z > BANK + 1.2 ? (R(i) - 0.5) * 0.06 : 0)); }
@@ -313,7 +312,7 @@ async function buildHall(E, FX) {
 function latticeWallJm(M, x0, x1, z) { return latticeWall(M, x0, x1, z, 0, 2.9, Math.round(x1 - x0)); }
 function latticeWallSide(M, x, z0, z1) { const g = latticeWall(M, z0, z1, 0, 0, 2.9, Math.round((z1 - z0) / 1.5)); g.rotation.y = x < 1 ? Math.PI / 2 : -Math.PI / 2; g.position.set(x, 0, x < 1 ? z1 : z0); return g; }
 export const jiamengHall = {
-  build: buildHall, ground: (x, z) => z < 2 || (z < 3 && (x < 4 || x >= 11)) ? 2.9 : 0, particles: 'dust',   // (the back wall's cells: raised)
+  build: buildHall, ground: (x, z) => z < 2 || (z < 3 && (x < 4 || x >= 11)) ? 2.9 : 0,   // (the back wall's cells: raised)
   props: [[4, 6], [10, 6], [3, 8], [11, 8], [3, 12], [11, 12], [7, 3], [0, 3], [14, 3], [0, 6], [0, 7], [0, 8], [14, 8], [0, 11], [0, 12], [0, 13], [14, 6], [14, 7], [14, 11], [14, 12], [14, 13], [6, 2], [7, 2], [8, 2]],
   mood: { bg: 0x0a0806, voidCol: 0x0a0806, fog: 0x1a120c, fogD: 0.02, sky: 0xffe8c8, under: 0x3a2a1a, hemi: 0.75,
     sun: 0xffe6c4, sunI: 1.9, sunDir: [-0.3, 0.9, 0.35], sat: 1.04, exposure: 1.08, bloom: 0.3, aoR: 0.8,

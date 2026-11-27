@@ -35,6 +35,17 @@ export function keynav(root, { items, start, back, prefer, groups = [] }) {
   const step = (dx, dy) => {
     const p = mid(cur), part = dy && groups.find(g => cur.closest(g)), all = list().filter(e => e !== cur);
     const mine = part ? all.filter(e => e.closest(part) && (mid(e).y - p.y) * dy >= 4) : [], els = mine.length ? mine : all;
+    // W / S with nothing more that way in the frame's part, the part's box scrolled (a camp page longer than its box at a
+    // larger text, src/fontsize.js): the box scrolls that way first, the text below the last thing to press read so, then
+    // the frame leaves it [on a phone the D-pad is the only way to scroll: a swipe is no action there, src/touchpad.js]
+    if (dy && !mine.length) {
+      const can = b => /(auto|scroll)/.test(getComputedStyle(b).overflowY) && (dy > 0 ? b.scrollTop + b.clientHeight < b.scrollHeight - 3 : b.scrollTop > 2);   // (the nearest box with more that way: the bag at its end, then the page round it; 3 px: a zoomed box stops a pixel or two short)
+      for (let box = cur.parentElement; box && box !== root.parentElement; box = box.parentElement) {
+        if (!can(box)) continue;
+        const was = box.scrollTop; box.scrollBy({ top: dy * Math.max(40, box.clientHeight * 0.6) });
+        if (Math.abs(box.scrollTop - was) >= 1) { at = mid(cur); return; }   // (one that moved nothing: the next out)
+      }
+    }
     const home = groups.find(g => cur.closest(g)), best = choose(p, els.map(e => Object.assign(mid(e), { e })), dx, dy, q => !home || !!q.e.closest(home));
     if (best) set(best);
   };

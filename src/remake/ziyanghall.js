@@ -134,7 +134,7 @@ async function build(E, FX) {
 }
 
 export default {
-  build, ground: () => 0, particles: 'dust',
+  build, ground: () => 0,
   props: [[1, 2], [2, 2], [5, 2], [3, 2], [4, 2]],
   // lamplight in the hall at night: a warm glow from the shrine, the rest falling off into the dark
   mood: { bg: 0x0a0806, voidCol: 0x0a0806, voidY: -1.2, fog: 0x0a0806, fogD: 0.03, sky: 0xffe0b0, under: 0x2a1a0a, hemi: 0.75,

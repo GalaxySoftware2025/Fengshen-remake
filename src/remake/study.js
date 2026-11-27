@@ -120,16 +120,11 @@ const build = way => async function build(E, FX) {
   bg.material.emissiveMap = bg.material.map; S.add(bg);
   FX.glow(E, { x: 4, y: 6.7, r: 1.6, col: 0xffc860, i: 2.2 });
   const lat = T.material(T.paper(0xfaf0dc), { emissive: new THREE.Color(1, 0.92, 0.78), emissiveIntensity: 0.45, side: THREE.DoubleSide });
-  // the room runs on to both sides into the haze: more floor, the folding screens and columns continuing
-  for (const [a, b] of [[-9, 0], [8, 17]]) {
-    S.add(box(tiles, a, -0.6, 0.6, b, 0, 15, 0.5));
-    S.add(screen(M, a + 0.3, b - 0.3, 1.9, UP, 2.1, 12, lat));
-    for (let x = a + 1.5; x < b; x += 3) S.add(pillar(M, x, 2.85, UP, 2.8, 0.22));
-    S.add(box(M.lacquerDark, a, UP, 0.6, b, UP + 2.9, 0.8));
-  }
-  // the room's side walls: purple lattice bays turned to face in, from the curtains down to the front walls
+  // the room alone, dark past its walls (the original draws it with nothing either side) [the user's call, 2026-11-24:
+  // the room once ran on both sides, more floor, screens and columns; tools/qa/roomwalls.js]
+  // the room's side walls: purple lattice bays turned to face in, from the back wall down to the front walls
   for (const [x, sg] of [[-0.02, 1], [8.02, -1]]) {
-    const w = latticeWall(M, 0, 11, 0, UP, 2.4, 6); w.rotation.y = sg * Math.PI / 2; w.position.set(x, 0, sg > 0 ? 14 : 3); S.add(w);
+    const w = latticeWall(M, 0, 13.2, 0, UP, 2.4, 7); w.rotation.y = sg * Math.PI / 2; w.position.set(x, 0, sg > 0 ? 14 : 0.8); S.add(w);
   }
   // the back: purple columns at the corners, gold curtains tied back, the lattice folding screen, vases
   for (const x of [0.25, 7.75]) S.add(pillar(M, x, 2.85, UP, 2.8, 0.22));
@@ -164,7 +159,7 @@ const standIn = {
   hide: (E, gfx) => { if (gfx === '087306' && tree) tree.g.visible = false; },
 };
 const set = way => ({
-  build: build(way), standIn, ground: (x, z) => LV.at(x, z), particles: 'dust',
+  build: build(way), standIn, ground: (x, z) => LV.at(x, z),
   mood: { bg: 0x0c0806, voidCol: 0x0c0806, voidY: -1.2, fog: 0x0c0806, fogD: 0.03, sky: 0xffe0b0, under: 0x2a1a0a, hemi: 0.75,
     sun: 0xffd0a0, sunI: 1.6, sunDir: [-0.25, 0.9, 0.4], sat: 1.04, exposure: 1.1, bloom: 0.45,
     env: { top: 0x8a6a48, mid: 0x4a3420, low: 0x1a1008, lights: [[0, 6, -8, 0xfff0d0, 5], [-6, 4, 2, 0xffc080, 3], [6, 4, 2, 0xffc080, 3]] } },

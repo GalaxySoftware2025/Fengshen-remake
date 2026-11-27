@@ -114,8 +114,10 @@ function shaft(P, col) {
   const o = { k: 0, w: 2.2 }; let acc = 0;
   vfx.timed(m, 1e9, (k, dt, t) => {
     const { up } = axes(); mat.uniforms.uT.value = t; mat.uniforms.uK.value = o.k;
-    // laid along the screen's up from below the hero's feet (straight and even, as the user asked of the pillar), leaning a little
-    m.quaternion.copy(world.camera.quaternion); m.rotateZ(-0.12); m.position.set(P.x, P.y, P.z).addScaledVector(up, -0.4); m.scale.set(o.w, 11, 1);
+    // laid along the screen's up from below the hero's feet (straight and even, as the user asked of the pillar), straight
+    // down onto him, the way his spirit rises up it (it leaned a little: the light came in at a slant, the spirit went
+    // straight up [the user's report, 2026-11-22])
+    m.quaternion.copy(world.camera.quaternion); m.position.set(P.x, P.y, P.z).addScaledVector(up, -0.4); m.scale.set(o.w, 11, 1);
     for (acc += dt * o.k * 14; acc > 1; acc--) vfx.spark(P.x + rand(-0.5, 0.5), P.y + rand(0.2, 2.6), P.z + rand(-0.3, 0.3), { vx: rand(-0.06, 0.06), vy: rand(-0.04, 0.08), life: rand(1.5, 2.5), size: rand(0.02, 0.035), r: col[0], gg: col[1], b: col[2] * 0.85, shape: 1, wob: 0.3, ph: rand(0, 6) });
   });
   o.end = () => drop(m); return o;

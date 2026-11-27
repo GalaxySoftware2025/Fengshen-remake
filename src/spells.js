@@ -43,7 +43,8 @@ async function flyingSwords(ctx, n) {
 // original's does round the one [the user's calls, 2026-10-30: five swords, not one; no magic circle under them]
 async function giantSword(ctx) {
   const col = [0.5, 0.9, 1], v = ctx.vfx;
-  cueAt(ctx, 0.97);   // (the original's sound as the sword appears over him, 0.97 s after the cast begins; over at 2.8 s)
+  // (its sound as the great sword lands, below: the original's comes 0.97 s after the cast begins, as the sword appears
+  // over him, but here the casting runs longer and the blow lands later: on the blow as drawn [the user's report, 2026-11-22])
   await intro(ctx, col, { dur: 900, dist: 11, pitch: 0.38 });
   DARK(ctx, 0.45, 0.9, 0.7, 0.45);
   const cells = ctx.cells.length ? ctx.cells : [ctx.at], last = 0.25 + 0.5 + (cells.length - 1) * 0.09 + 0.12;   // (last: when the last one lands)
@@ -57,7 +58,7 @@ async function giantSword(ctx) {
       if (f >= 1 && !s.userData.hit) {
         s.userData.hit = 1; for (const [, r] of ribs) r.end();
         // (five at once: one full impact, the centre's; the arms a lighter blow each, or the light and dust white the screen out)
-        if (big) v.impact(c, col, 1.4); else { v.burst(c.clone().setY(c.y + 0.3), { n: 16, speed: 3, cols: [[1, 1, 1], col], size: 0.06, life: 0.5, shape: 1 }); v.ring(c, col, 1.1, 0.45, { intensity: 1, y: c.y + 0.05 }); v.shake(0.08, 0.12); }
+        if (big) { v.impact(c, col, 1.4); ctx.cue(); } else { v.burst(c.clone().setY(c.y + 0.3), { n: 16, speed: 3, cols: [[1, 1, 1], col], size: 0.06, life: 0.5, shape: 1 }); v.ring(c, col, 1.1, 0.45, { intensity: 1, y: c.y + 0.05 }); v.shake(0.08, 0.12); }
         v.decal(c, col, big ? 1.6 : 0.7, 1.4, { intensity: big ? 0.6 : 0.45 });
         for (let j = 0; j < (big ? 14 : 4); j++) { const a = rand(0, 6.28), sp = rand(1.5, 3.5) * (big ? 1 : 0.6); v.smokePuff(c.x, c.y + 0.15, c.z, { vx: Math.cos(a) * sp, vy: rand(0.2, 0.8), vz: Math.sin(a) * sp, drag: 2.2, life: rand(1.2, 1.8), size: 0.4, size1: big ? 1.2 : 0.8, tint: [0.4, 0.36, 0.3] }); }
         for (let j = 0; j < (big ? 40 : 12); j++) v.spark(c.x + rand(-0.4, 0.4), c.y + 0.1, c.z + rand(-0.4, 0.4), { vx: rand(-3, 3), vy: rand(2, 5), vz: rand(-3, 3), g: 12, life: rand(0.6, 1.1), size: rand(0.05, 0.1), r: 0.45, gg: 0.38, b: 0.3, a: 1, shape: 1, floor: c.y + 0.03 });
@@ -165,7 +166,8 @@ async function arrow(ctx, wind) {
 // 炎殺: [ROM fx 22] flames spring up around the target, a fire sphere swells out of them and erupts
 async function flameKill(ctx) {
   const v = ctx.vfx, at = ctx.at.clone(), gy = effectH(at.x, at.z);
-  cueAt(ctx, 0.53);   // (the original's flames roar up 0.53 s after the cast begins, its one sound; over at 2.75 s)
+  // (its one sound, a roar, on the eruption (ctx.hit): the original's 0.53 s after the cast begins came, here, 2 s before
+  // anything burst [the user's report, 2026-11-22: the hit sounds before the blow]; over at 2.75 s)
   await intro(ctx, [1, 0.5, 0.15], { dur: 850, dist: 10, pitch: 0.42 });
   DARK(ctx, 0.45, 0.85, 0.95, 1);
   v.decal(at, [1, 0.3, 0.05], 1.5, 3.4, { intensity: 0.7, flicker: true });
@@ -262,7 +264,8 @@ async function fireOrbs(ctx) {
 // 冰晶術: [ROM fx 26] an ice orb falls trailing sparkles, smashes, and a cluster of crystals bursts up and shatters
 async function iceCrystals(ctx) {
   const col = [0.82, 0.93, 1], v = ctx.vfx, at = ctx.at.clone();
-  cueAt(ctx, 0.98);   // (the original's one sound as the orb forms, 0.98 s after the cast begins; over at 2.3 s)
+  // (its one sound as the orb smashes on the target (ctx.hit) [the user's report, 2026-11-22: it played before the ice
+  // struck]: the original's 0.98 s after the cast begins came a second early here, the casting being longer; over at 2.3 s)
   await intro(ctx, col, { dur: 800, dist: 10, pitch: 0.45 });
   DARK(ctx, 0.3, 0.9, 0.8, 0.6);   // (near neutral, a cool hint: a blue night turned the white ice blue [the user's call, 2026-11-17: whiter ice])
   const iceMat = iceMaterial();   // (src/elements.js)
@@ -300,7 +303,8 @@ async function iceCrystals(ctx) {
 // 疾雷: [ROM fx 30] one bolt strikes the target and a spiked ball of lightning crackles on it
 async function thunder(ctx) {
   const col = [0.7, 0.8, 1], v = ctx.vfx, at = ctx.at.clone();
-  cueAt(ctx, 0.7);   // (the original's thunder 0.7 s after the cast begins, as the storm gathers; over at 1.8 s)
+  // (the thunder on the strike (ctx.hit): the original's 0.7 s after the cast begins came over a second before the bolt
+  // here [the user's report, 2026-11-22: sounds before the blows]; over at 1.8 s)
   await intro(ctx, col, { dur: 800, dist: 11, pitch: 0.34 });
   v.screen.darkTarget = 0.6; v.screen.darkCol.setRGB(0.9, 0.85, 0.6);
   for (let i = 0; i < 26; i++) v.smokePuff(at.x + rand(-3, 3), at.y + rand(6, 7.5), at.z + rand(-3, 3), { vx: rand(-0.3, 0.3), life: 2.8, size: 2.2, size1: 3.4, tint: [0.12, 0.12, 0.17] });

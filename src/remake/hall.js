@@ -267,7 +267,7 @@ function setFor(fixedKey) {
     cutTick = tick; world.updaters.push(tick); tick(0);
   }
   return {
-    build, openChest, native, ground, particles: 'dust',
+    build, openChest, native, ground,
     get slopes() { const out = []; if (!LV) return out; for (const r of LV.ramps) for (let y = r.z0; y < r.z1; y++) for (let x = r.x0; x < r.x1; x++) out.push([x, y]); return out; },
     get props() { return cur === DAIS_ROOM ? [SWORD] : []; },
     mood: { bg: 0x020202, voidCol: 0x020202, voidY: -1.2, fog: 0x060504, fogD: 0.02, sky: 0xffe8c8, under: 0x2a1a10, hemi: 1.0,

@@ -3,8 +3,8 @@
 // is the window against the size they were made for, the user's Mac in Chrome full screen (1440 x 900 CSS px: as it was
 // there, it stays): min(w / 1440, h / 900), kept within 0.6 to 2.5. style.css zooms the overlay by it (#hud, #labels,
 // #gmenu, #dialog, #banner, #toast); what is placed at a point on the screen (a floater, a unit's bar and tag, the
-// command menu and ring round a unit) is placed at that point divided by it (toUI), being inside the zoom. The full
-// screens (title, camp, brief) are not zoomed yet. A QA page (&qa) stays at 1, as its shots and clicks assume, unless
+// command menu and ring round a unit) is placed at that point divided by it (toUI), being inside the zoom. The camp is
+// zoomed by it too (src/camp.js fit; a phone's short window its own fit); the title and the brief are not yet. A QA page (&qa) stays at 1, as its shots and clicks assume, unless
 // &ui. (tools/qa/uiscale.js)
 export const REF_W = 1440, REF_H = 900;
 const QA = /[#&]qa\b/.test(location.hash) && !/[#&]ui\b/.test(location.hash);

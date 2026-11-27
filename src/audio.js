@@ -116,7 +116,7 @@ export async function sfx(id, o = {}) {
   if (typeof id === 'string' && SFX[id] != null) id = SFX[id];
   if (id == null) return;
   if (window.__qa) (window.__qa.sfx ||= []).push(id);   // what was asked for (tools/qa: sound checks), even with no audio running
-  if (window.__qa) (window.__qa.sfxT ||= []).push([id, window.__remake && window.__remake.clock ? window.__remake.clock() : 0]);   // and when, on the game clock (tools/qa/spells.js: a spell's sounds against the original's)
+  if (window.__qa) (window.__qa.sfxT ||= []).push([o.as ?? id, window.__remake && window.__remake.clock ? window.__remake.clock() : 0]);   // (o.as: the original's effect a sound of the remake's own stands in for, src/battle.js SPELL_SND_NEW: timed as it)   // and when, on the game clock (tools/qa/spells.js: a spell's sounds against the original's)
   const ch = o.ch ? [...o.ch] : [], n = ++asked; for (const c of ch) lastOn[c] = n;
   await init(); if (!ctx || ctx.state !== 'running') return;
   const buf = await load(id); if (!buf || ch.some(c => lastOn[c] > n)) return;

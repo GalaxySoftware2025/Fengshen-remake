@@ -184,6 +184,7 @@ export async function play(E, tag, part, hooks) {
   const keydown = e => { if (Keys.is(e, 'fast')) { fast = true; e.preventDefault(); } if (Keys.is(e, 'skip')) skip = true; };
   const keyup = e => { if (Keys.is(e, 'fast')) fast = false; };
   window.addEventListener('keydown', keydown); window.addEventListener('keyup', keyup);
+  document.documentElement.classList.add('in-scene');   // (a story scene playing: Esc skips it, not 選單: src/gamemenu.js)
   E.ui.show('hud', false);
   const atLabel = document.getElementById('scene-at'); atLabel.classList.remove('hidden');
   // the world after this one: the next map this part loads, else (an intro) its battle's set, painted ahead while this one plays
@@ -376,7 +377,7 @@ export async function play(E, tag, part, hooks) {
         }
         if (e.kind === 'music') { if (e.id < 0x8000) song(songOf(tag, e)); else if (!skip) Audio.play(e.id); continue; }   // a song (skipping: still the right one; tracks.js SCENE_SONG: the user's songs), an effect
         // @qa scene:42 scene:54
-        if (skip && !['map', 'join', 'gift', 'cell', 'battle'].includes(e.kind)) continue;
+        if (skip && !['map', 'join', 'summon', 'gift', 'cell', 'battle'].includes(e.kind)) continue;   // (what the story gives is given skipped or not: a summon was lost [the user's report, 2026-11-22])
         if (e.kind === 'map') await setMap(e.map, false, e.white);   // stays dark until the original's fade-in (or the first line / card)
         else if (e.kind === 'fadeIn' && worldReady && !CARDS.includes(nextVisual(evs, ei))) {   // a fade-in for a page brings up the page, not the map
           t = Math.max(t, e.f); pose(fresh); if (fresh) { warm(E); await clock(); } fresh = false;   // cast and camera as the original has them at the fade-in (set and drawn once while dark; snap on a new map)
@@ -467,7 +468,7 @@ export async function play(E, tag, part, hooks) {
     if (part !== 'intro' || bi < 0) await fade(1, 0.4);
     return 'end';
   } finally {
-    window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); atLabel.classList.add('hidden');
+    window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); atLabel.classList.add('hidden'); document.documentElement.classList.remove('in-scene');
     if (emote) { emote.parent && emote.parent.remove(emote); }
     clearRoll();
     if (toss) { toss.parent && toss.parent.remove(toss); }
@@ -511,7 +512,7 @@ function drawRoll(E, e, t) {
     const on = n > 0 && y > -16 && y < 224; el.style.display = on ? '' : 'none'; if (!on) return;
     const x = xs ? xs[k] : (256 - 16 * g.length) / 2;
     if (el.dataset.n !== String(n)) {   // (a centred line is laid out whole, the part not yet typed hidden, so it types in place)
-      el.textContent = g.slice(0, n).join(''); el.dataset.n = n;
+      el.textContent = g.slice(0, n).join(''); el.dataset.n = n; el.dataset.t = el.textContent;   // (data-t: its outline's copy, style.css .roll div::after)
       if (x == null && n < g.length) { const rest = document.createElement('span'); rest.style.visibility = 'hidden'; rest.textContent = g.slice(n).join(''); el.appendChild(rest); }
     }
     el.style.transform = x == null ? `translate(calc(${r.width / 2}px - 50%), ${y * s}px)` : `translate(${r.width / 2 + (x - 128) * s}px, ${y * s}px)`;

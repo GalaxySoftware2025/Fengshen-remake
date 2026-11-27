@@ -204,7 +204,7 @@ function edgeTrim(S, M) {
 }
 
 const COURT = {
-  build, ground: groundBattle, particles: 'dust', slopes: STAIR_CELLS,
+  build, ground: groundBattle, slopes: STAIR_CELLS,
   mood: { bg: 0x030202, voidCol: 0x030202, voidY: -2.4, fog: 0x120804, fogD: 0.006, sky: 0xffe6c4, under: 0x3a1a0a, hemi: 0.95,
     sun: 0xffdcb0, sunI: 2.5, sunDir: [-0.35, 0.85, 0.5], sat: 1.04, exposure: 1.12, bloom: 0.38,
     env: { top: 0x9a6a40, mid: 0x6a3a1c, low: 0x2a1408, lights: [[0, 6, -8, 0xfff0d0, 6], [-7, 4, 0, 0xffd090, 4], [7, 4, 0, 0xffd090, 4], [0, 9, 3, 0xffe0b0, 5]] } },

@@ -3,8 +3,11 @@
 // connected. Each button is a key of src/keys.js: it sends the same keydown / keyup the keyboard does, to window (as the
 // touch pad does: src/touchpad.js press), so every screen answers it as it answers the keyboard. The buttons by the
 // standard layout's places (an Xbox pad's names; a PlayStation pad's the same places: ✕ ○ □ L1 R1 R2 ...):
-//   A 確定 (I), B 取消 (O), X the enemies' reach (Tab), LB / RB the battle's camera a quarter turn (Q / E), LT or RT held
-//   加速 (Space), Start 跳過 (Esc), Back / Select 靜音 (M); the D-pad and the left stick move (W S A D), a held one
+//   A 確定 (I), B 取消 (O), X the enemies' reach (Tab), LB / RB the battle's camera a quarter turn (Q / E), LT or RT
+//   held 加速 (Space), Start as the keyboard's Esc (a PlayStation pad's OPTIONS) [the user's call, 2026-11-23]: in a
+//   story scene 跳過, outside one 選單 (opens it, framed for the D-pad, or folds it: the 'gmenu' event, no key; where
+//   Esc opens it, src/gamemenu.js: not on the title or the controls page, where it is Esc), Back / Select 靜音 (M); Y
+//   (△) free (it opened 選單 before Start did, 2026-11-22); the D-pad and the left stick move (W S A D), a held one
 //   repeating as a held key does (after 0.35 s, every 0.11 s).
 // Not B for 跳過: mashing 取消 after a battle must not skip the story (keys.js skip).
 import { press } from './touchpad.js';
@@ -29,10 +32,16 @@ function read() {
   }
   return { held, d };
 }
+// Start where the keyboard's Esc opens 選單 (src/gamemenu.js: outside a story scene, the title and the controls page not
+// showing): 選單 itself, not the key (a key from here is not a real one, which that handler takes only: the touch pad's
+// 跳過 must not open it in a battle)
+const shown = id => { const e = document.getElementById(id); return !!e && !e.classList.contains('hidden'); };
+const opensMenu = act => act === 'skip' && !document.documentElement.classList.contains('in-scene') && !shown('title') && !shown('controls');
+const asMenu = new Set();   // (pressed as 選單: no keyup to send on the release)
 function poll(now) {
   const { held, d } = read();
-  for (const act of held) if (!down.has(act)) { down.add(act); press(act); }
-  for (const act of [...down]) if (!held.has(act)) { down.delete(act); press(act, 'keyup'); }
+  for (const act of held) if (!down.has(act)) { down.add(act); if (opensMenu(act)) { asMenu.add(act); window.dispatchEvent(new CustomEvent('gmenu')); } else press(act); }
+  for (const act of [...down]) if (!held.has(act)) { down.delete(act); if (asMenu.delete(act)) continue; press(act, 'keyup'); }
   if (d !== dir) { if (dir) press(dir, 'keyup'); dir = d; if (d) { press(d); repT = now + HOLD; } }
   else if (d && now >= repT) { press(d, 'keydown', true); repT = now + EVERY; }
   if (padConnected() || down.size || dir) requestAnimationFrame(poll);

@@ -4,9 +4,9 @@
 // Enter and Esc work as well. A synthetic event with only a key (the QA tools' ' ') is matched by that key.
 export const KEYS = {
   up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  ok: ['KeyI', 'Enter'], cancel: ['KeyO', 'Escape', 'Backspace'],
+  ok: ['KeyI', 'Enter'], cancel: ['KeyO', 'Backspace'],   // (not Esc: outside a story scene it opens 選單, src/gamemenu.js [the user's call, 2026-11-22])
   fast: ['Space'],     // held: a scene at 4x, a battle's animations at 3x
-  skip: ['Escape'],    // a story scene to the end of its part (not O: mashing cancel after a battle must not skip the story)
+  skip: ['Escape'],    // a story scene to the end of its part (not O: mashing cancel after a battle must not skip the story); outside one, the keyboard's Esc opens 選單
   danger: ['Tab'],     // a battle: the enemies' reach
   turnLeft: ['KeyQ'], turnRight: ['KeyE'],   // a battle: the camera a quarter turn round the map
   mute: ['KeyM'],
@@ -22,11 +22,11 @@ export const dirOf = e => ['up', 'down', 'left', 'right'].find(a => is(e, a)) ||
 export const HELP = [
   { act: ['up', 'down', 'left', 'right'], caps: ['W', 'S', 'A', 'D'], also: '方向鍵', what: '移動游標 · 選擇' },
   { act: ['ok'], caps: ['I'], also: 'Enter · 滑鼠左鍵', what: '確定' },
-  { act: ['cancel'], caps: ['O'], also: 'Esc · 滑鼠右鍵', what: '取消 · 返回' },
+  { act: ['cancel'], caps: ['O'], also: 'Backspace · 滑鼠右鍵', what: '取消 · 返回' },
   { act: ['turnLeft', 'turnRight'], caps: ['Q', 'E'], what: '轉動戰場視角' },
   { act: ['danger'], caps: ['Tab'], what: '顯示敵方攻擊範圍' },
   { act: ['fast'], caps: ['Space'], pre: '按住', what: '加速' },
-  { act: ['skip'], caps: ['Esc'], what: '跳過劇情' },
+  { act: ['skip'], caps: ['Esc'], what: '跳過劇情 · 選單（劇情以外）' },
   { act: ['slower', 'faster'], caps: ['−', '+'], what: '遊戲速度' },
   { act: ['mute'], caps: ['M'], what: '靜音' },
 ];
@@ -46,7 +46,7 @@ export const TOUCH_HELP = [
   { act: ['danger'], caps: ['範圍'], pre: '戰鬥中', what: '顯示敵方攻擊範圍' },
   { act: ['fast'], caps: ['加速'], pre: '按住', what: '加速' },
   { act: ['skip'], caps: ['跳過'], what: '跳過劇情' },
-  { act: ['slower', 'faster'], caps: ['選單'], what: '遊戲速度 · 畫面品質' },
+  { act: ['slower', 'faster'], caps: ['選單'], what: '選單：遊戲速度 · 畫面品質 · 文字大小' },
 ];
 // The same page with a controller connected (src/gamepad.js PAD, an Xbox pad's names: tools/qa/gamepad.js checks every
 // button it maps is named here, and nothing else); the speed is the menu's (選單) as on a touch screen
@@ -57,6 +57,6 @@ export const PAD_HELP = [
   { act: ['turnLeft', 'turnRight'], caps: ['LB', 'RB'], what: '轉動戰場視角' },
   { act: ['danger'], caps: ['X'], what: '顯示敵方攻擊範圍' },
   { act: ['fast'], caps: ['LT', 'RT'], pre: '按住', what: '加速' },
-  { act: ['skip'], caps: ['Start'], what: '跳過劇情' },
+  { act: ['skip'], caps: ['Start'], what: '跳過劇情 · 選單（劇情以外）' },   // (as the keyboard's Esc: src/gamepad.js)
   { act: ['mute'], caps: ['Select'], what: '靜音' },
 ];

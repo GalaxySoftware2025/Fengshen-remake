@@ -17,7 +17,7 @@ async function rowFalls(E, row, victims) {
     if (!crashed && k >= 0.5) { crashed = true; sfx(0x80a0); for (let x = 10; x < 14; x++) vfx.burst(tileCenter(x, row).add(V(0, -0.9, 0)), { n: 12, speed: 2.2, cols: [[0.85, 0.93, 1], [0.5, 0.7, 0.95]], size: 0.05, life: 0.6, g: 5, up: 1.4, shape: 1 }); }
     for (const a of acts) { const t = Math.max(0, (k - 0.6) / 0.4); a.lift = -t * t * 1.6; a.fade = 1 - t; }
   });
-  for (const a of acts) { a.root.visible = false; a.lift = 0; a.fade = 1; }
+  for (const a of acts) { a.dissolve = 1; a.lift = 0; a.fade = 1; }
   await wait(250); cam.release();
 }
 

@@ -337,7 +337,7 @@ function setFor(fixedKey) {
     const o = chest(M, p.x, p.z, p.y, true, 0, 1.4); S.add(o); chestG.set(x + ',' + y, o);
   }
   return {
-    build, openChest, ground: (x, z) => land ? land.at(x, z) : 0, particles: 'sea',
+    build, openChest, ground: (x, z) => land ? land.at(x, z) : 0,
     burst: (x, z) => bub && bub.burst(x, land.at(x, z), z, 0.03),   // a string of bubbles out of the floor at (x, z) now (for a close look)
     get wet() { return wetCells; },   // the shallows' cells, and the splashes made so far (tools/qa/rooms.js)
     splashAll: true,   // (every floor cell splashes, not only the shallows)

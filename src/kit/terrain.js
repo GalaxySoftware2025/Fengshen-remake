@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import * as T from './tex.js';
 import { loadImg, preRender } from '../world.js';
 import { shade } from './parts.js';
-import { quality } from '../quality.js';
+import { LEVELS, grassShare, quality } from '../quality.js';
 
 const R = 4;   // layout samples per cell
 export const CL = { ground: 0, grass: 1, rock: 2, water: 3, pave: 4, forest: 5 };
@@ -272,7 +272,8 @@ function bladeTex(cols) {
 }
 // a clump: four crossed cards, each bent outward over three rows, normals turned up (lit as one tuft, not card by card)
 // and a vertex shade from dark at the root to full at the tip
-let TUFT = null;
+let TUFT = null, CROSS = null;
+const CARD_INDICES = 18;
 function tuftGeo() {
   if (TUFT) return TUFT;
   const parts = [0, 1, 2, 3].map(k => {
@@ -288,6 +289,13 @@ function tuftGeo() {
   }
   geo.setAttribute('normal', new THREE.BufferAttribute(n, 3)); geo.normalizeNormals(); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return (TUFT = geo);
+}
+function crossedCard() {
+  if (!CROSS) {
+    CROSS = tuftGeo().clone();
+    CROSS.setDrawRange(CARD_INDICES * 2, CARD_INDICES);
+  }
+  return CROSS;
 }
 export function grass(pts, o = {}) {
   const tex = bladeTex(o.cols || ['#5a7a2a', '#7a9a3a', '#4a6a22', '#8aa848', '#6a7a30']);
@@ -308,6 +316,14 @@ export function grass(pts, o = {}) {
   // seen only at the view's edges, else drawn with every band: twice the tufts), the only places the order breaks. (In 6 x 6 chunks, drawn near
   // to far, the far chunk's dark roots lay over the near one's tips along every chunk edge: a seam [the user's report].)
   mat.depthWrite = false;
+  // Use the same cutout, wind and flattened grass underfoot with cheaper diffuse lighting.
+  const lite = o.detailNearUnits && LEVELS.some(q => q.simpleGrass) && new THREE.MeshLambertMaterial({
+    map: tex, alphaTest: mat.alphaTest, side: mat.side, vertexColors: true, color: mat.color, depthWrite: false,
+  });
+  if (lite) {
+    lite.onBeforeCompile = mat.onBeforeCompile;
+    lite.customProgramCacheKey = () => 'grassDiffuse';
+  }
   const d = new THREE.Object3D();
   const tufts = pts.map(([x, y, z]) => {
     const s = (o.size ?? 0.45) * (0.6 + Math.random() * 0.7); d.position.set(x, y - 0.02, z); d.rotation.set(0, Math.random() * 6.3, 0); d.scale.set(s * 1.25, s * 0.7, s * 1.25); d.updateMatrix();   // 30% shorter [the user's request]
@@ -319,10 +335,12 @@ export function grass(pts, o = {}) {
   // the share of the tufts drawn: 畫面品質 (src/quality.js grass; 高 all). Tufts are see-through cards drawn over each
   // other, the GPU shading each one under the next: on a phone the grass cost battle 1 60% of its frame [the user's
   // call, 2026-11-20: a Galaxy S21]. A new pick builds the bands again (cull, below). tools/qa/qualitypick.js
-  const share = () => quality().grass ?? 1;
-  let quarter = -1, queued = false, cut = [], drawn = share();
+  const share = grassShare;   // (the pick's share, halved by the governor's last step: src/quality.js)
+  let quarter = -1, queued = false, cut = [], drawn = share(), simple = false;
   const build = q => {   // q: the way the camera looks, 0 north (-z), 1 east (+x), 2 south (+z), 3 west (-x)
     quarter = q; cut = []; drawn = share(); for (const m of out.children.slice()) { out.remove(m); m.dispose(); }
+    simple = !!lite && !!quality().simpleGrass;
+    const distantShare = quality().distantGrass;
     const far = q === 0 ? t => t.z : q === 2 ? t => -t.z : q === 1 ? t => -t.x : t => t.x;   // smaller: farther off
     const C = o.core, side = !C ? () => 1 : q === 0 || q === 2 ? t => t.x < C[0] ? 0 : t.x > C[2] ? 2 : 1 : t => t.z < C[1] ? 0 : t.z > C[3] ? 2 : 1;
     const bands = new Map();
@@ -330,16 +348,30 @@ export function grass(pts, o = {}) {
     if (!bands.size) return;
     const keys = [...bands.keys()].sort((a, b) => a - b), nb = Math.floor(keys[keys.length - 1] / 4) - Math.floor(keys[0] / 4) + 1;
     keys.forEach(k => {
-      const bi = Math.floor(k / 4) - Math.floor(keys[0] / 4), list = bands.get(k).sort((a, b) => far(a) - far(b)), m = new THREE.InstancedMesh(geo, mat, list.length);
+      const bi = Math.floor(k / 4) - Math.floor(keys[0] / 4), list = bands.get(k).sort((a, b) => far(a) - far(b)), m = new THREE.InstancedMesh(geo, simple ? lite : mat, list.length);
+      if (lite) m.userData.grassMaterials = [mat, lite];
       m.userData.seg = k & 3;   // (tools/qa/sets.js: the order is checked within each of the three)
       list.forEach((t, i) => { m.setMatrixAt(i, t.m); m.setColorAt(i, t.c); });
       m.computeBoundingSphere(); m.renderOrder = 1 + bi * 1e-4 / nb;   // (far bands first; all before the characters' 2)
       m.onBeforeRender = (renderer, scene, camera) => {
         fillSteps(renderer);
+        if (simple) geo.setDrawRange(0, CARD_INDICES);
         camera.getWorldDirection(dir); const nq = Math.abs(dir.z) >= Math.abs(dir.x) ? (dir.z < 0 ? 0 : 2) : (dir.x > 0 ? 1 : 3);
         if (nq !== quarter && !queued) { queued = true; requestAnimationFrame(() => { queued = false; build(nq); }); }   // (not inside the render)
       };
+      if (simple) m.onAfterRender = () => geo.setDrawRange(0, Infinity);  // range rays still read the full tuft
       m.receiveShadow = true; m.userData.noAO = true; out.add(m);
+      let cross = null;
+      if (simple) {
+        cross = new THREE.InstancedMesh(crossedCard(), lite, list.length);
+        cross.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3);
+        cross.boundingSphere = m.boundingSphere.clone(); cross.boundingSphere.radius += 1;
+        cross.count = 0; cross.visible = false;
+        cross.receiveShadow = true; cross.userData.noAO = true; cross.userData.noRangeSurface = true;
+        cross.renderOrder = 1 + (bi + 0.5) * 1e-4 / nb;
+        cross.onBeforeRender = fillSteps;
+        out.add(cross);
+      }
       // the band in blocks of CUT x CUT across the map, each block's bounds (the tufts' roots, out by their reach) and
       // its tufts' places in the band's far-to-near order: only the blocks the camera can see are sent (cull)
       const n = list.length, ids = new Map(), of = new Int32Array(n), box = [], per = [];
@@ -347,7 +379,10 @@ export function grass(pts, o = {}) {
         if (c == null) { c = box.length; ids.set(key, c); box.push(new THREE.Box3()); per.push(0); } of[i] = c; per[c]++; box[c].expandByPoint(new THREE.Vector3(t.x, t.y, t.z)); });
       const near = box.map(b => b.clone().expandByVector(REACH)), wide = box.map(b => b.clone().expandByVector(REACH).expandByScalar(SLACK));
       m.userData.cullAll = { n, mat: m.instanceMatrix.array.slice(), col: m.instanceColor.array.slice() };   // (every tuft: src/downcast.js reads these, not the ones sent)
-      cut.push({ m, of, near, wide, per, sent: new Uint8Array(box.length).fill(1), want: new Uint8Array(box.length) });
+      const distant = distantShare == null ? null : new Uint8Array(box.length);
+      const sparse = distant && Uint8Array.from(list, t => t.keep < drawn * distantShare);
+      cut.push({ m, of, near, wide, per, distant, sparse, cross, blockKeys: cross && [...ids.keys()],
+        sent: new Uint8Array(box.length).fill(1), want: new Uint8Array(box.length) });
     });
   };
   build(0);
@@ -357,29 +392,105 @@ export function grass(pts, o = {}) {
   // view, two thirds of the GPU's frame (tools/qa/perf.js). A band is sent again only when a block it needs is missing,
   // or when over twice what it needs is sent (the blocks taken with SLACK to spare: a camera's glide re-sends seldom).
   // window.__grassAll: every tuft (the check's reference)
-  const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), seen = new Float64Array(33);
+  const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), seen = new Float64Array(33), eye = new THREE.Vector3();
+  // Android keeps the usual density close to the camera. A two-cell gap between the thresholds keeps a block
+  // from changing density during small camera moves. Keep the band's draw order as its distant tufts thin out.
+  const isDistant = (b, c, all) => {
+    if (all) return false;
+    const { min, max } = b.near[c], dx = (min.x + max.x) * 0.5 - eye.x, dz = (min.z + max.z) * 0.5 - eye.z;
+    const radius = b.distant[c] ? 11 : 13;
+    return dx * dx + dz * dz > radius * radius;
+  };
+  // Quantize the extra card's coverage to half a cell. Idle animation doesn't rebuild its instance buffers.
+  const nearUnits = new Set();
+  let actorPositions = [], nextPositions = [];
+  const updateNearUnits = scene => {
+    nextPositions.length = 0;
+    for (const a of steppers) {
+      if (a.root.parent !== scene || !a.root.visible || a.hover > 0.15 || a.dissolve > 0.5 || (a.fade ?? 1) < 0.5) continue;
+      nextPositions.push(Math.round((a.pos.x + a.off.x) * 2) / 2, Math.round((a.pos.z + a.off.y) * 2) / 2);
+    }
+    if (actorPositions.length === nextPositions.length && nextPositions.every((v, i) => v === actorPositions[i])) return false;
+    [actorPositions, nextPositions] = [nextPositions, actorPositions];
+    nearUnits.clear();
+    for (let i = 0; i < actorPositions.length; i += 2) {
+      const x = actorPositions[i], z = actorPositions[i + 1];
+      for (let cx = Math.floor(x - 2); cx <= Math.floor(x + 2); cx++) {
+        for (let cz = Math.floor(z - 2); cz <= Math.floor(z + 2); cz++) {
+          if ((cx + 0.5 - x) ** 2 + (cz + 0.5 - z) ** 2 <= 4) nearUnits.add(cx * 4096 + cz);
+        }
+      }
+    }
+    return true;
+  };
+  const updateCross = b => {
+    const cross = b.cross;
+    if (!cross) return;
+    const { n, mat, col } = b.m.userData.cullAll;
+    const A = cross.instanceMatrix.array, C = cross.instanceColor.array;
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      const block = b.of[i];
+      if (!b.sent[block] || !nearUnits.has(b.blockKeys[block]) || (b.distant?.[block] && !b.sparse[i])) continue;
+      A.set(mat.subarray(i * 16, i * 16 + 16), count * 16);
+      C.set(col.subarray(i * 3, i * 3 + 3), count * 3);
+      count++;
+    }
+    cross.count = count; cross.visible = count > 0;
+    if (count) for (const [at, w] of [[cross.instanceMatrix, 16], [cross.instanceColor, 3]]) {
+      at.clearUpdateRanges(); at.addUpdateRange(0, count * w); at.needsUpdate = true;
+    }
+  };
   let away = 0, seenCut = null;
   const cull = (camera, scene) => {
     let root = out; while (root.parent) root = root.parent;
     if (root !== scene) { if (++away > 600) preRender.delete(cull); return; }   // (not in this scene: gone with its world, or not yet added)
     away = 0; const all = !!(typeof window !== 'undefined' && window.__grassAll);
-    if (share() !== drawn && !queued) { queued = true; requestAnimationFrame(() => { queued = false; build(quarter); }); }   // (a new pick: not inside the render)
+    const wantsSimple = !!lite && !!quality().simpleGrass;
+    if ((share() !== drawn || wantsSimple !== simple) && !queued) { queued = true; requestAnimationFrame(() => { queued = false; build(quarter); }); }   // (a new pick: not inside the render)
+    const crossChanged = simple && (updateNearUnits(scene) || seenCut !== cut);
     out.updateWorldMatrix(true, true); camera.updateMatrixWorld();
     // the same view as last time (the battle's camera at rest): nothing to do (the tests cost 0.36 ms a frame in battle 18)
     const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements; let same = seenCut === cut && seen[32] === (all ? 1 : 0);
     for (let i = 0; i < 16; i++) { if (seen[i] !== e[i] || seen[16 + i] !== p[i]) same = false; seen[i] = e[i]; seen[16 + i] = p[i]; }
-    seen[32] = all ? 1 : 0; seenCut = cut; if (same) return;
+    seen[32] = all ? 1 : 0; seenCut = cut;
+    if (same) {
+      if (crossChanged) for (const b of cut) updateCross(b);
+      return;
+    }
+    if (cut[0]?.distant) out.worldToLocal(camera.getWorldPosition(eye));
     for (const b of cut) {
       const m = b.m, { n, mat, col } = m.userData.cullAll;
       pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(m.matrixWorld); fr.setFromProjectionMatrix(pm);
       let need = false, wantN = 0, sentN = 0;
-      for (let c = 0; c < b.near.length; c++) { const w = all || fr.intersectsBox(b.near[c]); b.want[c] = w ? 1 : 0; if (w) { wantN += b.per[c]; if (!b.sent[c]) need = true; } if (b.sent[c]) sentN += b.per[c]; }
-      if (!need && sentN <= wantN * 2 + 500) continue;
-      for (let c = 0; c < b.wide.length; c++) b.sent[c] = all || b.want[c] || fr.intersectsBox(b.wide[c]) ? 1 : 0;
+      for (let c = 0; c < b.near.length; c++) {
+        const wanted = all || fr.intersectsBox(b.near[c]);
+        b.want[c] = wanted ? 1 : 0;
+        if (wanted) {
+          wantN += b.per[c];
+          if (!b.sent[c] || (b.distant && !!b.distant[c] !== isDistant(b, c, all))) need = true;
+        }
+        if (b.sent[c]) sentN += b.per[c];
+      }
+      if (!need && sentN <= wantN * 2 + 500) {
+        if (crossChanged) updateCross(b);
+        continue;
+      }
+      for (let c = 0; c < b.wide.length; c++) {
+        b.sent[c] = all || b.want[c] || fr.intersectsBox(b.wide[c]) ? 1 : 0;
+        if (b.distant && b.sent[c]) b.distant[c] = isDistant(b, c, all) ? 1 : 0;
+      }
       const A = m.instanceMatrix.array, C = m.instanceColor.array; let k = 0;
-      for (let i = 0; i < n; i++) if (b.sent[b.of[i]]) { A.set(mat.subarray(i * 16, i * 16 + 16), k * 16); C.set(col.subarray(i * 3, i * 3 + 3), k * 3); k++; }
+      for (let i = 0; i < n; i++) {
+        const block = b.of[i];
+        if (!b.sent[block] || (b.distant?.[block] && !b.sparse[i])) continue;
+        A.set(mat.subarray(i * 16, i * 16 + 16), k * 16);
+        C.set(col.subarray(i * 3, i * 3 + 3), k * 3);
+        k++;
+      }
       m.count = k;
       for (const [at, w] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) { at.clearUpdateRanges(); at.addUpdateRange(0, Math.max(1, k) * w); at.needsUpdate = true; }
+      updateCross(b);
     }
   };
   preRender.add(cull);

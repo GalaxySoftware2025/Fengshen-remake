@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { rand, effectH } from './world.js';
 import { NOISE } from './vfx.js';
 import { wait } from './battle.js';   // (used at run time only: battle.js imports this module)
+import { sfx } from './audio.js';
 import { houndRunTex, lotusBloom } from './levelup.js';   // (the 哮天犬's gallop, 觀音's lotuses: run time only)
 import { iceMaterial, shardGeometry, chunkGeometry, shatter, frost } from './elements.js';
 import { V, ease, basis, swordMesh, pointAlong, bezier, intro, outro, DARK, ticker, cueAt, shotAt, yawToward, channel, facing, yawOf, swirl, arrowMesh, flameRing, talismanTex, petalGeo } from './spellkit.js';
@@ -647,6 +648,11 @@ async function crossSlash(ctx) {
       setOp(st, Math.max(0, 1 - Math.max(0, f - 0.6) / 0.4), 0.9);
     }
   }
+  // its sound [the user's pick, 2026-11-23: the original is silent], in three beats on the game clock (tools/sfx/edit.py,
+  // 十字斬 A): the blades falling and stabbing into the earth, the ground tearing (the stabs a beat into it: 0.3 s before
+  // they land); the blades wrenched out as they rise; two cuts crossing and the cut landing on the blow (its slashes
+  // lead in: 0.35 s before it)
+  await ctx.until(DROP - 0.3); sfx('spell09a');
   await ctx.until(DROP);
   for (const st of blades) later(Math.max(0, (st.drop - DROP) * 1000), () => {
     const c = st.c; v.shake(0.07, 0.12); dustBurst(v, c, 0.35); lamp(c, 2, 0.3);
@@ -658,7 +664,8 @@ async function crossSlash(ctx) {
   ticker(v, H - TEAR, (k, dt, t) => { for (const ch of arm) { ch.front = ease(Math.min(1, t / 0.3)); ch.open = Math.min(1, Math.max(0, (t - 0.1) / 0.5)); ch.hot = Math.min(1, t / 0.4) * (0.8 + 0.2 * Math.sin(t * 18)); } });
   await ctx.until(TEAR + 0.3);
   v.shake(0.14, 0.35); dustBurst(v, c0, 0.5); lamp(c0, 2.5, 0.6); v.burst(c0.clone().setY(c0.y + 0.2), { n: 18, speed: 3, cols: [[1, 0.9, 0.6], AMBER], size: 0.05, life: 0.6, g: 6, up: 1 });   // (the lights brief and low: lasting, they lit the units on the cross white)
-  await ctx.until(UP);
+  await ctx.until(UP - 0.1); sfx('spell09b');
+  await ctx.until(H - 0.35); sfx('spell09c');
   // the blow: the four meet over the middle; the chasm flares and grinds shut, stones thrown up along it
   await ctx.until(H);
   v.shake(0.24, 0.45); v.hitstop = 0.08; v.screen.chroma = 0.5;
@@ -1294,49 +1301,49 @@ async function inferno(ctx) {
   await ctx.until(E - 0.2); v.screen.heatTarget = 0; outro(ctx);
 }
 // 天火燎原: [ROM fx 25] night falls; a flame drops from the sky onto the target with the original's first sound (1.65 s
-// after the cast begins), a white-out, fire over the plain; a second roar (2.73 s); over at 5.6 s. Remade as a hero's
-// last spell [the user's call, 2026-10-30: next-gen]: night falls and the sky over the target smoulders red; a meteor
-// breaks out of it, shedding burning fragments, and strikes on the first sound: a white-out, a dome of fire, a ring of
-// flame racing out over the plain, the ground left burning; on the second the earth erupts in geysers of fire round the
-// target; embers rain to the end
+// after the cast begins), a white-out, fire over the plain; a second roar (2.73 s, 1.08 s after the first); over at 5.6 s.
+// Remade as a hero's last spell [the user's calls: next-gen, 2026-10-30; 2026-11-22: the meteor first, coming in from the
+// top of the screen over ground with no fire on it yet; the fire only once it strikes, starting on the target and
+// spreading out over the plain]: night falls, the sky over the target smoulders, unlit; a meteor drops out of it from the
+// top of the screen, shedding burning fragments, and strikes, with the sound (on the blow as drawn, however long the
+// cast before it took): a white-out, a dome of fire on the target, the fire running out from it over the plain; 1.08 s
+// on, the earth erupts in geysers of fire round the target; embers rain to the end
 async function skyFire(ctx) {
-  const v = ctx.vfx, at = ctx.at.clone(), F = 1.65, F2 = 2.73, E = 5.6, B = basis(ctx);
-  cueAt(ctx, F);
+  const v = ctx.vfx, at = ctx.at.clone(), F = 1.65, ROAR = 2.73 - F, AFTER = 5.6 - F, B = basis(ctx);
   await intro(ctx, FIRE, { dur: 800, dist: 12, pitch: 0.42 });
   DARK(ctx, 0.8, 0.95, 0.85, 0.6);
-  // the sky smoulders: a low cloud over the target, lit red from inside
-  const sky = at.clone().setY(at.y + 5.2), L = E - ctx.now();
-  for (let i = 0; i < 26; i++) v.smokePuff(sky.x + rand(-3.5, 3.5), sky.y + rand(-0.4, 0.8), sky.z + rand(-3.5, 3.5) - 1.5, { vx: rand(-0.2, 0.2), life: L, size: 2.0, size1: 3.0, tint: [0.32, 0.08, 0.04] });
-  const glow = glowCard(v, [1, 0.35, 0.08], 9); glow.position.copy(sky);
-  v.timed(glow, L, (k, dt, t) => { glow.material.opacity = Math.min(1, t / 0.5) * (0.35 + 0.15 * Math.sin(t * 9)) * (1 - k); });
-  v.light(sky.clone().setY(sky.y - 2), [1, 0.35, 0.1], 18, L, 14);
-  // the meteor: out of the cloud, slanting in from behind the target, burning fragments peeling off it
-  const fall = 0.8, from = sky.clone().addScaledVector(B.toCam, -2).addScaledVector(B.right, 2.2), tg = at.clone().setY(at.y + 0.3);
-  shotAt(ctx, F - 1.3, at.clone().add(V(0, 2.4, 0)), { dist: 13, pitch: 0.34, yaw: -0.45, speed: 2.2 });   // up into the burning sky as the meteor comes (the play view's frame stops 3 above the target), swung round
-  shotAt(ctx, F2 - 0.15, at.clone().add(V(0, 0.9, 0)), { dist: 9.5, pitch: 0.38, yaw: 0.15, speed: 1.2 });   // in low for the geysers
-  await ctx.until(F - fall);
-  const ball = v.fireball(0.6, { heat: 1.4 }), tail = v.ribbon({ col: FIRE, width: 0.6, n: 26 }), core = v.ribbon({ col: [1, 0.9, 0.6], width: 0.18, n: 18 });
+  // the sky smoulders: a low cloud high over the target, no light of its own on the ground (the ground stays dark till the strike)
+  const sky = at.clone().setY(at.y + 9), L = AFTER + F + 0.5;
+  for (let i = 0; i < 22; i++) v.smokePuff(sky.x + rand(-4, 4), sky.y + rand(-0.4, 0.8), sky.z + rand(-4, 4) - 2, { vx: rand(-0.2, 0.2), life: L, size: 2.2, size1: 3.2, tint: [0.3, 0.08, 0.04] });
+  // the camera on the target from low, the sky over it in the frame: the meteor comes in from the top of the screen
+  ctx.cam.shot(at.clone().add(V(0, 2.2, 0)), { cine: true, dist: 12.5, pitch: 0.24, yaw: -0.35, speed: 3.2 });
+  const fall = 1.4, from = at.clone().add(V(0, 9.5, 0)).addScaledVector(B.toCam, -1.5).addScaledVector(B.right, 1.6), tg = at.clone().setY(at.y + 0.3);
+  await ctx.wait(350);   // (the camera there first: the meteor seen the whole way down)
+  sfx('spell25fall');   // its own sound from the moment it shows, its roar swelling to the strike [the user's call, 2026-11-23: the spell was silent until it struck]; the strike's are the original's (and the remake's, src/battle.js SPELL_SND_NEW) from ctx.cue below
+  const ball = v.fireball(0.8, { heat: 1.4 }), tail = v.ribbon({ col: FIRE, width: 0.6, n: 26 }), core = v.ribbon({ col: [1, 0.9, 0.6], width: 0.18, n: 18 });
   v.timed(ball, fall, (k, dt, t) => {
-    ball.userData.mat.uniforms.uT.value = t; ball.position.copy(from).lerp(tg, k * k); tail.push(ball.position); core.push(ball.position);
-    const p = ball.position; v.realFire(p.x, p.y, p.z, { size: 0.9, asp: 1.5, life: 0.3, vy: 1 }); v.light(p, FIRE, 10 + 30 * k, 0.06, 10);
+    ball.userData.mat.uniforms.uT.value = t; ball.position.copy(from).lerp(tg, Math.pow(k, 1.6)); tail.push(ball.position); core.push(ball.position);
+    const p = ball.position; v.realFire(p.x, p.y, p.z, { size: 0.9, asp: 1.5, life: 0.3, vy: 1 }); v.light(p, FIRE, 6 + 30 * k * k, 0.06, 8);
     if (Math.random() < dt * 40) v.spark(p.x, p.y, p.z, { vx: rand(-2, 2), vy: rand(-0.5, 2), vz: rand(-2, 2), g: 5, life: rand(0.5, 0.9), size: rand(0.06, 0.11), r: 1, gg: rand(0.45, 0.75), b: 0.2, shape: 0, flicker: 1, ph: rand(0, 9) });
   }, () => { tail.end(); core.end(); ball.visible = false; });
-  await ctx.until(F);
-  // the strike: a white-out, a dome of fire, the fire running out over the plain
-  v.flash([1, 0.95, 0.85], 0.85); v.shake(0.35, 0.5); v.hitstop = 0.14; v.screen.chroma = 0.5;
+  await ctx.wait(fall * 1000);
+  // the strike, and its sound: a white-out, a dome of fire on the target, then the fire running out from it over the plain
+  const T = ctx.now(); ctx.cue();
+  v.flash([1, 0.95, 0.85], 0.85); v.shake(0.35, 0.5); v.hitstop = 0.14; v.screen.chroma = 0.5; v.screen.heatTarget = 0.6;
   later(250, () => ctx.cam.shot(at.clone().add(V(0, 0.6, 0)), { cine: true, dist: 11, pitch: 0.5, yaw: 0.4, speed: 1.4 }));   // back down over the burning plain, sweeping across it
-  v.explode(tg, 1.1, { n: 30, tint: [1, 0.7, 0.4] }); glowTargets(ctx, 1, 0.8);
-  v.pillar(at, [1, 0.38, 0.06], 0.9, 6, 1.3, { intensity: 1.6, grow: 1 }); v.ring(at, [1, 0.6, 0.2], 6, 1.0, { intensity: 1.6 }); v.ring(at, [1, 1, 1], 2.8, 0.45);
-  v.decal(at, [1, 0.3, 0.05], 2.6, E - F, { flicker: true, intensity: 0.8 });
-  ticker(v, 1.4, k => {
-    const r = 0.6 + ease(k) * 3.4;
-    for (let i = 0; i < 7; i++) { const ang = rand(0, 6.28), x = at.x + Math.cos(ang) * r, z = at.z + Math.sin(ang) * r; v.realFire(x, effectH(x, z) - 0.05, z, { size: rand(0.6, 1.0) * (1 - k * 0.3), asp: 1.6, life: rand(0.4, 0.7), vy: 0.5 }); }
-    if (Math.random() < 0.35) { const ang = rand(0, 6.28), x = at.x + Math.cos(ang) * r * 0.8, z = at.z + Math.sin(ang) * r * 0.8; v.decal(V(x, 0, z), [1, 0.3, 0.05], 0.5, 2.2, { flicker: true, intensity: 0.7 }); }
+  v.explode(tg, 1.1, { n: 30, tint: [1, 0.7, 0.4] }); glowTargets(ctx, 1, 0.8); v.light(at.clone().setY(at.y + 1.5), [1, 0.4, 0.1], 20, AFTER, 12);
+  v.pillar(at, [1, 0.38, 0.06], 0.8, 2.6, 1.0, { intensity: 1.4, grow: 1 }); v.ring(at, [1, 1, 1], 2.8, 0.45);   // (a low dome: the fire running out over the plain is the blow)
+  v.decal(at, [1, 0.3, 0.05], 1.2, AFTER, { flicker: true, intensity: 0.8 });
+  const SPREAD = 1.8, R = 4;   // (the fire's edge from the target out to R cells in SPREAD s, easing off)
+  ticker(v, SPREAD, k => {
+    const r = 0.3 + ease(k) * (R - 0.3);
+    for (let i = 0; i < 8; i++) { const ang = rand(0, 6.28), rr = r * rand(0.82, 1), x = at.x + Math.cos(ang) * rr, z = at.z + Math.sin(ang) * rr; v.realFire(x, effectH(x, z) - 0.05, z, { size: rand(0.6, 1.0) * (1 - k * 0.3), asp: 1.6, life: rand(0.4, 0.7), vy: 0.5 }); }
+    if (Math.random() < 0.4) { const ang = rand(0, 6.28), x = at.x + Math.cos(ang) * r * 0.9, z = at.z + Math.sin(ang) * r * 0.9; v.decal(V(x, 0, z), [1, 0.3, 0.05], 0.5, AFTER - SPREAD * k, { flicker: true, intensity: 0.7 }); }
   });
-  ticker(v, E - F - 0.3, (k, dt) => { if (Math.random() < dt * 9) { const a = rand(0, 6.28), r = rand(0.6, 3.2), x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r; v.realFire(x, effectH(x, z) - 0.05, z, { size: rand(0.35, 0.6), asp: 1.6, life: rand(0.5, 0.8), vy: 0.4 }); } });   // the plain burning on to the end
-  ticker(v, E - F - 0.2, (k, dt) => { if (Math.random() < dt * 60) v.spark(at.x + rand(-3.5, 3.5), at.y + rand(3.5, 6), at.z + rand(-3.5, 3.5), { vy: -rand(1.5, 3), vx: rand(-0.4, 0.4), g: 1.5, life: 1.6, size: rand(0.04, 0.08), r: 1, gg: rand(0.45, 0.8), b: 0.2, shape: 0, flicker: 1, ph: rand(0, 9), floor: at.y + 0.04 }); });   // embers raining
+  ticker(v, AFTER - 0.3, (k, dt) => { const reach = 0.4 + Math.min(1, k * AFTER / SPREAD) * (R - 0.8); if (Math.random() < dt * 10) { const a = rand(0, 6.28), r = rand(0, reach), x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r; v.realFire(x, effectH(x, z) - 0.05, z, { size: rand(0.35, 0.6), asp: 1.6, life: rand(0.5, 0.8), vy: 0.4 }); } });   // what has caught burning on to the end
+  ticker(v, AFTER - 0.2, (k, dt) => { if (Math.random() < dt * 60) v.spark(at.x + rand(-3.5, 3.5), at.y + rand(3.5, 6), at.z + rand(-3.5, 3.5), { vy: -rand(1.5, 3), vx: rand(-0.4, 0.4), g: 1.5, life: 1.6, size: rand(0.04, 0.08), r: 1, gg: rand(0.45, 0.8), b: 0.2, shape: 0, flicker: 1, ph: rand(0, 9), floor: at.y + 0.04 }); });   // embers raining
   // the second roar: the earth erupts in geysers of fire round the target
-  await ctx.until(F2);
+  await ctx.until(T + ROAR);
   for (let i = 0; i < 7; i++) {
     const a = i / 7 * 6.28 + rand(-0.2, 0.2), r = rand(1.2, 2.4), p = at.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r)); p.y = effectH(p.x, p.z);
     later(i * 60, () => {
@@ -1346,7 +1353,7 @@ async function skyFire(ctx) {
     });
   }
   v.shake(0.2, 0.4); v.flash([1, 0.5, 0.2], 0.3); v.hitstop = 0.06;
-  ctx.hit(); await ctx.until(E - 0.1); outro(ctx);
+  ctx.hit(); await ctx.until(T + AFTER - 0.1); v.screen.heatTarget = 0; outro(ctx);
 }
 
 // ---------------------------------------------------------------- ice

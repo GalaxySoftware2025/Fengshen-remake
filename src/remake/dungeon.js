@@ -179,7 +179,8 @@ function cell(E, x, y, block) {
 }
 
 export default {
-  build, cell, strike, openChest, ground: (x, z) => height(x, z), particles: 'dust',
+  build, cell, strike, openChest, ground: (x, z) => height(x, z),
+  particles: 'fireflies',   // fireflies in the gaol, scene 3 and battle 3 [the user's calls, 2026-11-23] (src/sets.js)
   viewShift: 1.5,   // the guards speak from the corridor at the foot of the original's screen: framed above the dialogue box (as gorge.js)
   props: [[10, 8], [11, 8], [10, 9], [11, 9]],   // the store room: floor behind locked bars, out of everyone's reach (tools/qa/sets.js)
   open: x => { const g = GATES[x]; if (g) { g.userData.leaf.rotation.y = 1.35; if (x === 2 && g.userData.lock.parent) g.userData.lock.parent.remove(g.userData.lock); } },   // battle 3: both gates stand open (林雲's lock smashed in scene 3)

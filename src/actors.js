@@ -257,12 +257,18 @@ export class Actor {
       // keep the sprite in front of the ground it stands on
       const cam2 = TMP.set(cam.position.x - lx, 0, cam.position.z - lz).normalize().multiplyScalar(0.12);
       this.mesh.position.add(cam2); this.big.position.add(cam2);
+      // front: brought that far toward the camera along its own ray (the same place on the screen, its size kept), in
+      // front of what stands on its cell: a chest's box hid all but the head of whoever stood on it [the user's report,
+      // 2026-11-22] (battle.js sets it; a unit in front still comes in front of it)
+      if (this.front) for (const m of [this.mesh, this.big]) { const toC = TMP.copy(cam.position).sub(m.position), d = toC.length(); m.position.addScaledVector(toC.normalize(), this.front); m.scale.multiplyScalar((d - this.front) / d); }
     }
     // @qa scene:0 job:lying   (only scene 0's carcass lies: src/sprites.js LYING)
     this.caster.visible = !this.centre && !this.lie;
     const sunYaw = Math.atan2(-0.55, 0.32) + Math.PI + VIEW.turn;
     this.caster.position.set(lx, this.pos.y + bob, lz); this.caster.rotation.set(0, sunYaw, 0);
     this.caster.customDepthMaterial.map = tx; this.caster.material.map = tx;
+    // A cached idle shadow can hold its silhouette across the sprite's idle cycle. Movement, turns and poses still redraw it.
+    this.caster.userData.shadowFrame = this.walking || this.act || u.still != null ? tx.offset.x : vd;
     this.blob.position.set(lx, this.pos.y + 0.025, lz + 0.02); this.blob.scale.setScalar(this.hover ? 0.7 : 1);
     // fade: a quiet fade out and in (0-1; a story actor walking off the original's screen, src/scene.js), unlike the
     // ember dissolve of a death; a ghost keeps its own translucency on top

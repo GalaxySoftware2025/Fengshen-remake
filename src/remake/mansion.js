@@ -178,7 +178,7 @@ export function makeMansion(L) {
   }
 
   return {
-    build, openChest, ground: (x, z) => height(x, z), particles: 'dust', viewShift: L.viewShift || 0, props: L.open || [],
+    build, openChest, ground: (x, z) => height(x, z), viewShift: L.viewShift || 0, props: L.open || [],
     mood: { bg: 0x040205, voidCol: 0x040205, voidY: -1.4, fog: 0x0c0610, fogD: 0.008, sky: 0xffe0c8, under: 0x2a1424, hemi: 0.95,
       sun: 0xffd8b8, sunI: 2.1, sunDir: [-0.3, 0.88, 0.45], sat: 1.02, exposure: 1.18, bloom: 0.4, aoR: 0.7,
       env: { top: 0x8a5a50, mid: 0x5a2a3a, low: 0x1a0a14, lights: [[0, 6, -8, 0xffe0c0, 5], [-7, 4, 0, 0xffc090, 3], [7, 4, 0, 0xffc090, 3]] } },

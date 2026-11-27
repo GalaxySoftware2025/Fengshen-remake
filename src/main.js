@@ -8,6 +8,7 @@ import * as E from './battle.js';
 import * as K from './campaign.js';
 import * as Save from './save.js';
 import { mountSpeed } from './speed.js';
+import { mountFontSize } from './fontsize.js';
 import { mountQuality } from './quality.js';
 import './uiscale.js';   // (the overlay's size follows the window's: --ui, at once and on every resize)
 import { mountMenu, showControls } from './gamemenu.js';
@@ -24,6 +25,8 @@ import * as Audio from './audio.js';
 import * as Keys from './keys.js';
 import { keynav } from './keynav.js';
 import { mountTouchpad } from './touchpad.js';
+import * as Log from './updatelog.js';
+import { mountCheat } from './cheat.js';
 import { mountGamepad } from './gamepad.js';
 import { mountCursor } from './cursor.js';
 import * as Tex from './kit/tex.js';
@@ -138,7 +141,7 @@ async function titleWorld() {
   setScreen('loading'); const fill = $('l-fill'); fill.style.width = '0%';
   await Tex.prepaint(Tex.planOf(alt ? 'title:reimagine' : 'title'));
   await E.loadWorld({ look: { set }, sprites: [] }, p => { fill.style.width = (p * 100) + '%'; });
-  await dress(E, set); E.world.calm = true; Tex.learn(alt ? 'title:reimagine' : 'title');
+  await dress(E, set); Tex.learn(alt ? 'title:reimagine' : 'title');
   loaded = 0; dirty = true; window.__remake.world = 'title:building';
 }
 const TITLE_VIEW = { dist: 9, pitch: 0.88, fov: 34 }, PAN = 60 / 32;   // the descent's view of a world map; cells a second
@@ -181,14 +184,16 @@ async function titleMenu() {
   titlePan(true); Scene.clearFade();   // the camera placed before the screen shows (dark when coming from the camp)
   window.__remake.world = 'title'; setScreen(null); E.ui.show('hud', false); await controlsPage();   // a first visit: the keys first, over the flight (the title's logo unrolls after)
   setScreen('title'); Audio.music(0x16);   // the title's song (0x3644)
-  const t = $('title'); t.classList.add('menu'); $('t-menu').classList.remove('hidden');
+  const t = $('title'); t.classList.add('menu'); $('t-menu').classList.remove('hidden', 'seen');   // (seen: shown again with no fade-in, once a box has been over it)
   $('t-cont').disabled = !Save.any();
+  // the version at the foot, from update-log.md's top heading; 更新日誌 opens the file (src/updatelog.js; none without it)
+  Log.readLog().then(md => { const v = Log.versionOf(md); document.querySelector('#title .t-foot').textContent = v ? '遊戲版本 ' + v : ''; $('t-log').classList.toggle('hidden', !md); });
   // the sword points at one line: the mouse moves it, and so do up and down (keys.js); confirm picks the line it points at
-  const btns = [$('t-new'), $('t-cont')], point = b => { if (b.disabled) return; for (const x of btns) x.classList.toggle('on', x === b); };
+  const btns = [$('t-new'), $('t-cont'), $('t-log')], point = b => { if (b.disabled) return; for (const x of btns) x.classList.toggle('on', x === b); };
   point(btns[0]); for (const b of btns) b.onmouseenter = () => point(b);
   const key = e => {
     if ($('t-menu').classList.contains('hidden')) return;
-    const ok = btns.filter(b => !b.disabled), i = ok.findIndex(b => b.classList.contains('on'));
+    const ok = btns.filter(b => !b.disabled && !b.classList.contains('hidden')), i = ok.findIndex(b => b.classList.contains('on'));
     const d = Keys.dirOf(e);
     if (d === 'down' || d === 'up') { point(ok[(i + (d === 'down' ? 1 : ok.length - 1)) % ok.length]); e.preventDefault(); }
     else if (Keys.is(e, 'ok') || Keys.is(e, 'fast')) { if (ok[i]) ok[i].click(); e.preventDefault(); }
@@ -196,16 +201,36 @@ async function titleMenu() {
   window.addEventListener('keydown', key);
   try {
   for (;;) {
-    const pick = await new Promise(res => { $('t-new').onclick = () => res('new'); $('t-cont').onclick = () => res('cont'); });
+    const pick = await new Promise(res => { $('t-new').onclick = () => res('new'); $('t-cont').onclick = () => res('cont'); $('t-log').onclick = () => res('log'); });
+    if (pick === 'log') { await notes(t); point($('t-log')); continue; }
     if (pick === 'new') { t.classList.remove('menu'); $('t-menu').classList.add('hidden'); await Scene.darken(); titlePan(false); return K.newGame(); }
-    const box = $('t-load'); box.classList.remove('hidden'); $('t-menu').classList.add('hidden'); t.classList.add('picking');
-    const nav = keynav(box, { items: '.sl:not(.head):not(.empty), button', start: () => box.querySelector('.sl:not(.head):not(.empty)') || box.querySelector('button'),
-      back: () => { const ret = [...box.querySelectorAll('.bar button')].find(b => /返回/.test(b.textContent)); if (ret) ret.click(); } });   // the keyboard (keynav.js)
+    const box = $('t-load'); box.classList.remove('hidden'); $('t-menu').classList.add('hidden', 'seen'); t.classList.add('picking');
+    const nav = keynav(box, { items: '.sl:not(.head):not(.empty), button', start: () => box.querySelector('.sl:not(.head):not(.empty)') || box.querySelector('button'), prefer: '.lask button.on',
+      back: () => { const no = box.querySelector('.lask button.on'); if (no) return no.click(); const ret = [...box.querySelectorAll('.bar button')].find(b => /返回/.test(b.textContent)); if (ret) ret.click(); } });   // the keyboard (keynav.js): a load asks first, 否 framed (O answers it)
     const s = await slotList(E, box, 'load'); nav.stop();
     box.classList.add('hidden'); $('t-menu').classList.remove('hidden'); t.classList.remove('picking');
     if (s) { t.classList.remove('menu'); $('t-menu').classList.add('hidden'); await Scene.darken(); titlePan(false); return s; }
   }
   } finally { window.removeEventListener('keydown', key); }
+}
+// 更新日誌: update-log.md in a box over the title, read with up and down (the pad's D-pad on a phone), closed by 返回,
+// cancel, confirm or Esc [the user's call, 2026-11-22]. tools/qa/updatelog.js
+async function notes(t) {
+  const box = $('t-notes'), text = box.querySelector('.notes'), md = await Log.readLog();
+  Log.render(md || '', text); text.scrollTop = 0;
+  box.classList.remove('hidden'); $('t-menu').classList.add('hidden', 'seen'); t.classList.add('picking');
+  await new Promise(res => {
+    const done = () => { window.removeEventListener('keydown', key, true); box.querySelector('.bar button').onclick = null; res(); };
+    const key = e => {
+      const d = Keys.dirOf(e);
+      if (d === 'up' || d === 'down') text.scrollBy({ top: (d === 'down' ? 1 : -1) * Math.max(40, text.clientHeight * 0.6) });
+      else if (Keys.is(e, 'cancel') || Keys.is(e, 'ok') || e.code === 'Escape') { if (!e.repeat) done(); }
+      else return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', key, true); box.querySelector('.bar button').onclick = done;
+  });
+  box.classList.add('hidden'); $('t-menu').classList.remove('hidden'); t.classList.remove('picking');
 }
 // the story and the battles in the original's order: scene intro → (camp → battle → scene outro) → next scene …
 // state0: the test page's state after a won battle (single()); a test state (state.test) never writes the auto-save
@@ -322,7 +347,9 @@ async function single() {
 }
 
 async function main() {
-  mountSpeed(); mountQuality(); Audio.mountVolume(); mountMenu(); mountTouchpad();   // (and on a touch screen the touch pad: src/touchpad.js)
+  mountCheat();   // (first: its keys before any screen's; the Windows app only)
+  mountSpeed(); mountQuality(); mountFontSize(); Audio.mountVolume(); mountMenu();
+  mountTouchpad({ fieldTaps: opts.arena || opts.free });
   mountGamepad(); mountCursor();   // a controller's buttons as keys (src/gamepad.js); the pointer hidden while keys play (src/cursor.js)
   // the menu, top left: the game speed, the picture quality, the volume and the controls page (src/speed.js, src/quality.js, src/audio.js, src/gamemenu.js)
   E.boot(); Audio.attach();

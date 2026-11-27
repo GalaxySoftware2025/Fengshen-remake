@@ -51,6 +51,7 @@ export async function intro(ctx, col, o) {
   if (own) { const a = ctx.caster, keep = { facing: a.u.facing, hover: a.hover, lift: a.lift }; a.u.facing = 'down'; await ctx.wait(180); await own(a, a.pos.clone(), col, ctx); a.u.facing = keep.facing; a.hover = keep.hover; a.lift = keep.lift; }
   else { ctx.pose('cast'); gather(ctx, col, o.dur || 900); await ctx.wait(o.dur || 900); }
   ctx.pose('cast');
+  if (typeof window !== 'undefined' && window.__qa && window.__qa.cast) window.__qa.cast.intro = ctx.t0 + ctx.now();   // (tools/qa/spells.js: the blows drawn after the caster's casting)
   if (!o.keep) ctx.cam.shot(ctx.at, { dist: o.dist || 9, pitch: o.pitch || 0.5, yaw: o.yaw == null ? -0.25 : o.yaw });   // (keep: the spell has already moved the camera on, mid-cast)
 }
 export function outro(ctx) { ctx.vfx.screen.barsTarget = 0; ctx.vfx.screen.darkTarget = 0; ctx.pose(null); }

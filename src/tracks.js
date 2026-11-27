@@ -148,6 +148,15 @@ export function soften(tr, far, w, cam, loads = []) {   // loads: the frames of 
 // put there by the script, and it walks back in (moving as it enters), is put elsewhere, or is gone. [from, to) in frames
 export function offstage(raw, f0, cam, off, loads = []) {
   const out = [], n = raw.length, dist = (a, b) => a && b ? Math.hypot(a.rx - b.rx, a.ry - b.ry) : 0;
+  // walked: from the 5 frames ending at j0 to the 5 ending at j1 (14 apart), the mean of where the original drew it moved
+  // over a scroll's lag (8 px), and so did the mean of where it stands (x, y: the lag taken off; a fast pan's drawn place
+  // swings 16 px). Judged on one frame against another 10 before, the lag (the original draws a sprite a scroll off while
+  // the camera steps) read one standing at the screen's edge as walking out of it, and it was hidden while still in this
+  // wider view [the user's report, 2026-11-22: scene 16 f908, 黃飛虎 gone at the left as the camera moved: drawn at 194 /
+  // 200 px as it stepped]. A walk makes 8-16 px in 10 frames.
+  const mean = (a, b, kx, ky) => { let x = 0, y = 0, c = 0; for (let j = Math.max(0, a); j <= b; j++) if (raw[j]) { x += raw[j][kx]; y += raw[j][ky]; c++; } return c ? [x / c, y / c] : null; };
+  const went = (j0, j1, kx, ky, d) => { const a = mean(j0 - 4, j0, kx, ky), b = mean(j1 - 4, j1, kx, ky); return !!a && !!b && Math.hypot(a[0] - b[0], a[1] - b[1]) > d; };
+  const walked = (j0, j1) => went(j0, j1, 'rx', 'ry', 8) && went(j0, j1, 'x', 'y', 4);;
   const ends = e => { for (let j = e + 1; j < n; j++) if (raw[j]) return false; return true; };   // nothing of the track after: it left for good
   const outside = k => { const r = raw[k]; return !!r && off(r.rx, r.ry, cam(f0 + k)); };   // held frames too: one that walked off and is then kept stays offstage (a stretch that begins held, the camera leaving it, is not hidden)
   for (let k = 0; k < n; k++) {
@@ -157,14 +166,14 @@ export function offstage(raw, f0, cam, off, loads = []) {
     const placed = j => dist(raw[j], raw[j - 1]) > 24 || (raw[j].p && raw[j - 1].p && raw[j].p[3] !== raw[j - 1].p[3]);
     let e = k; while (e + 1 < n && outside(e + 1) && !placed(e + 1)) e++;
     const before = k > 0 && raw[k - 1], after = e + 1 < n && raw[e + 1];
-    const walkedOut = !!before && !before.held && !raw[k].held && dist(raw[k], raw[Math.max(0, k - 10)]) > 4;
+    const walkedOut = !!before && !before.held && !raw[k].held && walked(k - 14, k);
     const placedIn = !!before && !raw[k].held && dist(raw[k], before) > 24;
     // (or kept from the map before, off the new one's screen from its first frames: the camera's jump there is no pan
     // away from someone it showed [the user's report, 2026-11-18: scene 65's 楊戩 standing where he walked to on the
     // map before, f895-1164, never drawn on this one])
     const newMap = !!before && loads.some(m => f0 + k - m >= 0 && f0 + k - m <= 3);
     const fromStart = (!before && !raw[k].held) || placedIn || newMap;   // put there by the script: a cut, no fade
-    const walkedIn = !!after && !after.held && dist(raw[e + 1], raw[Math.max(k, e - 9)]) > 4;
+    const walkedIn = !!after && !after.held && walked(Math.max(k, e - 13), e + 1);
     const placedAway = !!after && dist(after, raw[e]) > 24, gone = !after || placedAway;
     // (a short stretch is a brush with the edge, kept; one the track ends in is an exit however short: scene 7's heroes
     // leave at f1040 and their tracks stop just past the original's screen [the user's report])

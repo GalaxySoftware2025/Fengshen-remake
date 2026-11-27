@@ -2,9 +2,11 @@
 // (the picture quality: 低 / 中 / 高, src/quality.js), 音量 (the volume: 0-100%, src/audio.js),
 // 勝利條件 (the battle's name and conditions, as its brief words them; only in a battle or its camp, not a story scene) and
 // 控制按鍵 (the controls page, as a first visit shows it). Folded, the button shows the speed when it is not ×1 (speed.js). A click
-// outside, O or Esc folds it again (that click or key does nothing else). A page opened from it pauses the game (speed.js
+// outside, O or Esc folds it again (that click or key does nothing else); outside a story scene the keyboard's Esc opens
+// it, its rows then gone through by the arrows and I. A page opened from it pauses the game (speed.js
 // pause) until a click, I, O or Space closes it.
 import * as Keys from './keys.js';
+import { keynav } from './keynav.js';
 import { padConnected } from './gamepad.js';
 import { pause } from './speed.js';
 import { D } from './rules.js';
@@ -25,8 +27,14 @@ function showPanel(html) {
   box.classList.remove('hidden');
   return new Promise(res => {
     const key = e => { e.preventDefault(); e.stopImmediatePropagation(); if (['ok', 'cancel', 'fast'].some(a => Keys.is(e, a))) done(); };
-    const click = e => { e.stopPropagation(); done(); };
-    const done = () => { box.removeEventListener('click', click); window.removeEventListener('keydown', key, true); box.classList.add('hidden'); res(); };
+    // closed by a click begun on it: the tap on the pad's 確定 that opened it (the pad then hidden) went on to a click on the
+    // page under the finger and closed it at once [the user's report, 2026-11-22: 勝利條件, 控制按鍵 on a phone]
+    let armed = false; const arm = () => { armed = true; };
+    const click = e => { e.stopPropagation(); if (armed) done(); };
+    // on a touch screen nothing of a tap on it goes on to the game (the battle follows the finger: its cursor moved)
+    const keep = e => e.stopPropagation(), EV = ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'touchstart', 'touchmove', 'touchend'], touch = document.documentElement.classList.contains('touch');
+    const done = () => { box.removeEventListener('click', click); box.removeEventListener('pointerdown', arm); box.removeEventListener('mousedown', arm); if (touch) for (const t of EV) box.removeEventListener(t, keep); window.removeEventListener('keydown', key, true); box.classList.add('hidden'); res(); };
+    box.addEventListener('pointerdown', arm); box.addEventListener('mousedown', arm); if (touch) for (const t of EV) box.addEventListener(t, keep);
     box.addEventListener('click', click); window.addEventListener('keydown', key, true);
   });
 }
@@ -44,7 +52,23 @@ export function mountMenu() {
   root.querySelector('.gm-keys').addEventListener('click', page(showControls));
   // a click outside folds it, and is swallowed whole (down, up, click: the battle picks a cell on pointerup)
   let swallow = false;
-  window.addEventListener('pointerdown', e => { swallow = false; if (!isOpen() || root.contains(e.target)) return; fold(false); swallow = true; e.stopImmediatePropagation(); e.preventDefault(); }, true);
+  window.addEventListener('pointerdown', e => { swallow = false; if (!isOpen() || root.contains(e.target) || (e.target.closest && e.target.closest('#touchpad'))) return; fold(false); swallow = true; e.stopImmediatePropagation(); e.preventDefault(); }, true);   // (not the touch pad's: its D-pad and 確定 work the menu)
+  // a phone's: the menu in the middle of the screen over a dimmed game (style.css html.touch #gmenu), a tap on the dim folds it
+  root.addEventListener('click', e => { if (e.target === root && isOpen()) fold(false); });
   for (const ev of ['pointerup', 'mouseup', 'click']) window.addEventListener(ev, e => { if (!swallow) return; e.stopImmediatePropagation(); if (ev === 'click') swallow = false; }, true);
-  window.addEventListener('keydown', e => { if (isOpen() && Keys.is(e, 'cancel')) { fold(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('keydown', e => { if (isOpen() && (Keys.is(e, 'cancel') || e.code === 'Escape')) { fold(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  // the keyboard's Esc opens it, outside a story scene (there Esc skips it) [the user's call, 2026-11-22]; not the pad's or
+  // a controller's (a key of their own: 跳過 must not open it in a battle); opened so, the arrows go through its rows'
+  // buttons, I presses one, O or Esc folds it (keynav: its frame shown)
+  const nav = keynav(panel, { items: 'button', start: () => panel.querySelector('button:not(:disabled)'), back: () => fold(false) });
+  const openFramed = () => { root.querySelector('.gm-cond').classList.toggle('hidden', !inBattle()); fold(true);
+    const first = [...panel.querySelectorAll('button')].find(b => b.offsetParent && !b.disabled); if (first) nav.focus(first, true); };
+  // the touch pad's 選單 (src/touchpad.js): opens it, framed for the D-pad, or folds it
+  // and a controller's Start outside a story scene (src/gamepad.js: as the keyboard's Esc); not on the title, which has no 選單
+  window.addEventListener('gmenu', () => { if (isOpen()) fold(false); else if ($('controls').classList.contains('hidden') && $('title').classList.contains('hidden')) openFramed(); });
+  window.addEventListener('keydown', e => {
+    if (isOpen() || e.code !== 'Escape' || !e.isTrusted || e.repeat || document.documentElement.classList.contains('in-scene')) return;
+    if (!$('controls').classList.contains('hidden') || !$('title').classList.contains('hidden')) return;   // (a page over the game closes on its own keys; the title has no 選單: its 更新日誌 closes on Esc)
+    e.preventDefault(); e.stopImmediatePropagation(); openFramed();
+  }, true);
 }

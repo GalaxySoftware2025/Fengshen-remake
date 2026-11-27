@@ -445,24 +445,19 @@ export function revive(type) {
 }
 
 // ---------------------------------------------------------------- chests [ROM 0x1BA78, 0x1BAF2; table 0x168E]
-// A hero opens a chest by picking its cell as the move target: it walks to a reachable cell next to it, faces it and
-// opens it (0x117DE → 0x117FE). [design] A chest the map hides (no art, battle 1's 舍利子) is not a move target: a hero
-// finds it only by standing next to it and attacking the empty-looking cell. Only heroes open chests. The item goes to the hero [design: to the bag when the hero
-// already holds 8, or when it is equipment, which only the camp puts on]; the bag gets them after the battle.
+// [design, the user's call, 2026-11-22] A chest's cell is a cell like any other: anyone may stand on it (as its ground
+// allows: battle 1's 金創藥 is on rock, which no one walks), and picking it as the move target moves there (the original
+// walked a hero next to it and opened it, 0x117DE → 0x117FE). A hero opens a chest by attacking its cell from where his
+// attack reaches: an enemy standing on it is struck first; a hero standing on it, or no one, and the chest is broken open
+// (a hidden one, battle 1's 舍利子, so too: found by attacking the empty-looking cell). Only heroes open chests. The item
+// goes to the hero [design: to the bag when the hero already holds 8, or when it is equipment, which only the camp puts
+// on]; the bag gets them after the battle.
 export const MAX_HELD = 8;
 export const chestAt = (x, y) => G.chests.find(c => !c.open && c.x === x && c.y === y);
-export function chestTargets(u, r) {          // chest -> the cheapest reachable stop next to it
-  const out = new Map(); if (u.side !== 'player') return out;
-  for (const ch of G.chests) {
-    if (ch.open || ch.hidden) continue;
-    let best = null;
-    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      const n = r.get(key(ch.x + dx, ch.y + dy));
-      if (n && n.stop && (!best || n.c < best.c)) best = n;
-    }
-    if (best) out.set(key(ch.x, ch.y), { chest: ch, from: best });
-  }
-  return out;
+// what u's attack on (x, y) strikes: an enemy on it, else a chest (a hero's attack), else nothing
+export function strikeTarget(u, x, y) {
+  const t = unitAt(x, y); if (t && foes(u).includes(t)) return { unit: t };
+  const ch = u.side === 'player' && chestAt(x, y); return ch ? { chest: ch } : null;
 }
 // an item given to a hero [ROM 0x13012]: into the first free hand, unless it is equipment or the hands are full: then
 // the bag (G.found, after the battle); ids past the item table (0x24 on: battle 17's note) are nothing [ROM 0x0F4D8]

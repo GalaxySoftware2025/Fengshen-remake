@@ -296,8 +296,8 @@ async function buildHall(E, FX) {
   S.add(shade(box(M.lacquer, 5.2, 2.95, 2.0, 9.8, 3.15, 2.3)));
   for (const x of [5.5, 9.5]) S.add(pillar(M, x, 2.4, 0, 2.95, 0.3));
   S.add(jar(4.5, 2.5), jar(10.5, 2.5));
-  // the sides: low lattice partitions on pale posts (the original's thin strips), and past them the hall's dim aisles,
-  // more floor, columns and fret panels running on into the dark
+  // the sides: low lattice partitions on pale posts (the original's thin strips), dark past them (the original draws
+  // nothing there) [the user's call, 2026-11-24: the hall's aisles once ran on into the dark; tools/qa/roomwalls.js]
   const post = T.material(T.wood(0xc8b48a, 'palePost'), {}, [1, 1]), ps = [];
   for (const x of [2.92, 12.08]) {
     for (let z = 2; z <= 15; z += 1) ps.push(box(post, x - 0.07, 0, z - 0.07, x + 0.07, 1.0, z + 0.07, 1));
@@ -306,14 +306,6 @@ async function buildHall(E, FX) {
     const l = new THREE.Mesh(new THREE.PlaneGeometry(13.4, 0.72), lp); l.rotation.y = Math.PI / 2; l.position.set(x, 0.5, 8.4); S.add(l);
   }
   S.add(shade(merged(post, ps)));
-  for (const [a, b] of [[-6, 2.85], [12.15, 21]]) {
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 13.4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: fl.clone(), roughness: 0.6, color: 0xb0a090 }));
-    f.material.map.repeat.set(b - a, 13.4); f.material.map.needsUpdate = true; f.position.set((a + b) / 2, -0.001, 8.3); f.receiveShadow = true; S.add(f);
-    S.add(shade(box(M.lacquerDark, a, 0, 1.3, b, 3.2, 1.55, 1)));
-    for (let x = a + 0.5; x < b - 0.4; x += 1) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 1.9), fret); p.position.set(x, 1.55, 1.62); S.add(p); }
-    S.add(shade(box(M.lacquerDark, a, 0, 1.6, b, 0.55, 1.8, 1)), shade(box(M.gold, a, 0.55, 1.58, b, 0.6, 1.82, 1)));
-    for (const x of a < 0 ? [0.4, -2.6] : [14.6, 17.6]) for (const z of [2.4, 6.4, 10.4, 14.4]) S.add(pillar(M, x, z, 0, 2.95, 0.26));
-  }
   // the carpet, the desk, the cushion
   const rugM = T.material(T.carpet(0xc01010), {}); for (const k of ['map', 'normalMap', 'roughnessMap']) if (rugM[k]) { rugM[k] = rugM[k].clone(); rugM[k].repeat.set(1, 0.6); rugM[k].needsUpdate = true; }
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(5, 3).rotateX(-Math.PI / 2), rugM); rug.position.set(7.5, 0.012, 4.5); rug.receiveShadow = true; S.add(rug);
@@ -327,7 +319,7 @@ async function buildHall(E, FX) {
   for (const x of [3.5, 11.5]) S.add(shade(new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.18, 0], [0.16, 0.05], [0.05, 0.12], [0.04, 1.5], [0.12, 1.55], [0, 1.55]].map(([a, b]) => new THREE.Vector2(a, b)), 20), M.bronze)).translateX(x).translateZ(2.2));
 }
 export const passHall = {
-  build: buildHall, ground: () => 0, particles: 'dust',
+  build: buildHall, ground: () => 0,
   mood: { bg: 0x050302, voidCol: 0x050302, voidY: -0.4, fog: 0x050302, fogD: 0.025, sky: 0xffe0b0, under: 0x2a1a0a, hemi: 0.75,
     sun: 0xffd8b0, sunI: 1.6, sunDir: [-0.25, 0.9, 0.4], sat: 1.04, exposure: 1.1, bloom: 0.4,
     env: { top: 0x8a6a48, mid: 0x4a3420, low: 0x1a1008, lights: [[0, 6, -8, 0xfff0d0, 5], [-6, 4, 2, 0xffc080, 3], [6, 4, 2, 0xffc080, 3]] } },

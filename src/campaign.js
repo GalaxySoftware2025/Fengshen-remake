@@ -41,6 +41,12 @@ export function summon(state, spell) {
   const r = heroRec(state, 2); if (!r || r.spells.includes(spell) || r.spells.length >= 8) return false;
   r.spells.push(spell); return true;
 }
+// 楊戩's summons, by the scene that gives them (scene 19's 龍王, 27's 龍鬚虎, 30's 麒麟獸, 39's 四不像, 57's 火鳳凰: each in its
+// scene's outro, after the battle; data/scenes 'summon'): a battle's camp gives him those of the scenes before its own
+// [the user's report, 2026-11-22: a skipped scene lost its summon (scene.js let the skip pass over the event); a camp
+// now gives him any he lacks, so a save that lost one has it back]
+// @qa job:saving job:flow
+export const SUMMONS = [[19, 53], [27, 54], [30, 56], [39, 57], [57, 55]];
 // the things the story hands a hero [the user's call: they never reached the party]: the original's scripts show them
 // (the lines, 林雲's memory back at the 火靈珠) but put none in a hand or the bag that we could find (no call of the
 // routine that gives an item, 0x13012, but the chests' and the drops'; no write to a held slot or the bag in scenes
@@ -79,6 +85,7 @@ export function enterCamp(state, B) {
   JOIN_AT.forEach((n, cid) => { if (n <= B.n && !B.party.unavailable.includes(cid)) join(state, cid); });
   // @qa job:saving job:flow
   for (const [tag, list] of Object.entries(GIFTS)) if (+tag < B.scene) for (const g of list) gift(state, g);   // (a game saved past a gift's scene before it was given)
+  for (const [tag, spell] of SUMMONS) if (tag < B.scene) summon(state, spell);   // 楊戩's summons of the scenes before, had he missed one (a skipped scene)
   state.place = B.name;
   return state;
 }

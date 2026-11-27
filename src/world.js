@@ -10,6 +10,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { MAP_W, MAP_H } from './rules.js';
+import { setGrassCut } from './quality.js';
 import { newWorld } from './kit/tex.js';
 const BLOOM_THRESHOLD = 1.35;   // linear scene luminance
 
@@ -118,13 +119,15 @@ export class World {
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 900);
     this.clock = new THREE.Clock();
+    this.shadowState = []; this.shadowScratch = [];
+    canvas.addEventListener('webglcontextrestored', () => { this.shadowState.length = 0; });
     this.reset();
   }
   // a new, empty scene for the next battle; everything the old one held is freed (the renderer and post chain stay)
   reset() {
     if (this.scene) this.scene.traverse(o => {
       if (o.geometry) o.geometry.dispose();
-      for (const m of [].concat(o.material || [], o.customDepthMaterial || [])) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
+      for (const m of [].concat(o.userData.grassMaterials || o.material || [], o.customDepthMaterial || [])) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
     });
     // and cut loose: anything kept past its world (a module's last-built group, a probe's sprite) held the old scene through
     // its parent, and with it the whole old world's arrays, ~20-80 MB a world change (the user's report: the Windows app's
@@ -133,9 +136,15 @@ export class World {
     this.footprints = null;
     newWorld();   // (the sets' painted textures: the cache keeps the new world's and lets the oldest of the rest go, kit/tex.js)
     this.scene = new THREE.Scene();
+    this.shadowState.length = 0;
+    this.scene.onBeforeRender = (renderer, scene, camera) => {
+      // The renderer has updated world matrices and hasn't drawn the shadows yet.
+      if (!this.checkShadows || scene !== this.scene || camera !== this.camera) return;
+      this.checkShadows = false;
+      renderer.shadowMap.needsUpdate = this.shadowChanged(camera);
+    };
     this.scene.fog = new THREE.FogExp2(0xb9c7b4, 0.012);
     this.updaters = [];               // per-frame effects of a set (flames, water, particles)
-    this.calm = false;                // true: no ambient dust and leaves (the title's sky view)
     this.shaftMeshes = [];
     if (this.renderer) { this.renderer.toneMappingExposure = 1.05; }
     if (this.bloom) this.bloom.strength = 0.42;
@@ -277,7 +286,13 @@ export class World {
     ao.setSize(size.x, size.y); ao.enabled = false; comp.addPass(ao);
     // bloom only what is brighter than lit paint (fire, glows, lamps, spells): a low threshold blooms every lit floor and
     // sprite into a milky veil over the whole picture (the haze probe in src/qa.js measures it)
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.42, 0.45, BLOOM_THRESHOLD); comp.addPass(this.bloom);
+    const bloom = this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.42, 0.45, BLOOM_THRESHOLD);
+    const bloomSize = bloom.setSize.bind(bloom);
+    bloom.setSize = (w, h) => {
+      const scale = this.bloomScale ?? 1;
+      bloomSize(scale === 1 ? w : Math.max(2, w * scale), scale === 1 ? h : Math.max(2, h * scale));
+    };
+    comp.addPass(bloom);
     this.grade = new ShaderPass({
       uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 1 }, uRes: { value: new THREE.Vector2(size.x, size.y) }, uTilt: { value: 0 }, uChroma: { value: 0 },
         uFlash: { value: 0 }, uFlashCol: { value: new THREE.Color(1, 1, 1) }, uBars: { value: 0 }, uSat: { value: 1.08 }, uDark: { value: 0 }, uDarkCol: { value: new THREE.Color(1, 1, 1) }, uHeat: { value: 0 } },
@@ -322,12 +337,23 @@ export class World {
     g.imageSmoothingEnabled = false; g.drawImage(img, k * 32, 0, 32, 32, (cx + MARGIN) * PX, (cy + MARGIN) * PX, PX, PX); tex.needsUpdate = true;
   }
   // what a machine too slow at the governor's smallest scale gives up (battle.js QUALITY), one step at a time: 1 the
-  // ambient occlusion, 2 the scene's multisampling too, 3 bloom too; 0 everything
-  setQuality(level) {
-    this.quality = level;
+  // ambient occlusion, 2 the scene's multisampling too, 3 bloom too, 4 half the grass too (a computer's governor only:
+  // src/quality.js grassShare); 0 everything
+  setQuality(level, bloomScale = 1, reuseShadows = false) {
+    this.quality = level; setGrassCut(level >= 4 ? 0.5 : 1);
+    if (this.reuseShadows !== reuseShadows) this.shadowState.length = 0;
+    this.reuseShadows = reuseShadows;
     if (this.ao) this.ao.enabled = !!this.aoWanted && level < 1;
     if (this.renderPass) this.renderPass.useMS = level < 2;
-    if (this.bloom) this.bloom.enabled = level < 3;
+    if (this.bloom) {
+      const resizeBloom = (this.bloomScale ?? 1) !== bloomScale;
+      this.bloomScale = bloomScale;
+      this.bloom.enabled = level < 3;
+      if (resizeBloom && this.bloom.enabled) {
+        const { width, height } = this.composer.readBuffer;
+        this.bloom.setSize(width, height);
+      }
+    }
   }
   // 畫面品質's lamps (src/quality.js): the set's lamp lights (every point light in the scene but the effects' pool,
   // src/vfx.js) cut to the n reaching the farthest (by distance; 0, unbounded, first), the rest hidden; Infinity: all.
@@ -374,13 +400,49 @@ export class World {
   }
   // a particle at (x, z) belongs to an open front
   inFront(x, z) { for (const f of this.fronts || []) if ((x - f.centre.x) ** 2 + (z - f.centre.z) ** 2 < f.r * f.r) return true; return false; }
+  // Android 中 reuses the current shadow map while its lights and visible casters are still.
+  shadowChanged(camera) {
+    if (this.shadowsLive) { this.shadowState.length = 0; return true; }
+    const state = this.shadowScratch, previous = this.shadowState;
+    let dirty = false;
+    state.length = 0; state.push(camera.layers.mask);
+    const addMaterial = (material, frame) => {
+      const map = material.map;
+      state.push(material.id, material.visible, material.alphaTest, material.opacity, material.side);
+      state.push(map?.id, map?.version, frame ?? map?.offset.x, map?.offset.y, map?.repeat.x, map?.repeat.y);
+      state.push(material.alphaMap?.id, material.alphaMap?.version);
+    };
+    this.scene.traverseVisible(object => {
+      if (!object.castShadow || !object.layers.test(camera.layers)) return;
+      state.push(object.id, ...object.matrixWorld.elements);
+      if (object.isLight) {
+        if (object.target) state.push(...object.target.matrixWorld.elements);
+        if (object.shadow) {
+          const { map, mapSize, camera: view, needsUpdate } = object.shadow;
+          dirty ||= !map || needsUpdate;
+          state.push(mapSize.x, mapSize.y, ...view.projectionMatrix.elements);
+        }
+      } else if (object.geometry && object.material) {
+        const g = object.geometry;
+        state.push(g.id, g.attributes.position?.version, g.index?.version, object.count, object.instanceMatrix?.version);
+        if (object.morphTargetInfluences) state.push(...object.morphTargetInfluences);
+        const frame = object.userData.shadowFrame;
+        if (Array.isArray(object.material)) for (const material of object.material) addMaterial(material, frame);
+        else addMaterial(object.material, frame);
+      }
+    });
+    if (!dirty && state.length === previous.length && state.every((v, i) => v === previous[i])) return false;
+    this.shadowState = state; this.shadowScratch = previous;
+    return true;
+  }
   render() {
     this.renderer.shadowMap.needsUpdate = this.shadowsLive || (this.frameNo & 1) === 0; this.frameNo++;   // still: every other frame
     this.frontTick(); this.renderPass.front = !!(this.fronts && this.fronts.length) || !!(this.frontBusy && this.frontBusy());
     preDraw(this.camera, this.scene);
     const T = this.gpuTimer(), q = T && !T.busy && T.free.pop();
     if (q) { T.gl.beginQuery(T.ext.TIME_ELAPSED_EXT, q); T.busy = true; }
-    this.composer.render();
+    this.checkShadows = this.reuseShadows;
+    try { this.composer.render(); } finally { this.checkShadows = false; }
     if (q) { T.gl.endQuery(T.ext.TIME_ELAPSED_EXT); T.busy = false; T.pending.push(q); }
     if (this.afterRender) { const f = this.afterRender; this.afterRender = null; f(this.renderer.domElement); }   // once: the frame just drawn, while the canvas still holds it (the title's dissolve)
   }

@@ -130,14 +130,12 @@ function glow(E, p) {
 }
 
 // ---------------------------------------------------------------- ambient particles around the view
+// (shapes only, each the user's call: no floating dots, the dust, the sea cave's motes, fireflies and glints that were
+// here [the user's call, 2026-11-22]; tools/qa/motes.js; the gaol's blinking fireflies asked for after)
 function particles(E, kind) {
   let acc = 0; const gust = { t: 3 };
   E.world.updaters.push(dt => {
     const c = E.cam.target, r = 9; acc += dt;
-    if (kind === 'dust') while (acc > 0.05) { acc -= 0.05; E.vfx.smoke(c.x + rand(-r, r), rand(0.3, 3), c.z + rand(-r * 0.7, r * 0.7), { vx: rand(-0.05, 0.05), vy: rand(-0.03, 0.06), life: rand(4, 7), size: rand(0.03, 0.05), r: 1, gg: 0.85, b: 0.6, a: 0.7, shape: 0, wob: 0.5, ph: rand(0, 6), fadeIn: 1 }); }   // soft round motes (squares read as pixels)
-    if (kind === 'sea') while (acc > 0.08) { acc -= 0.08; E.vfx.smoke(c.x + rand(-r, r), rand(0.2, 3), c.z + rand(-r * 0.7, r * 0.7), { vx: rand(-0.04, 0.04), vy: rand(0.0, 0.05), life: rand(5, 8), size: rand(0.025, 0.04), r: 0.75, gg: 0.95, b: 1, a: 0.6, shape: 0, wob: 0.7, ph: rand(0, 6), fadeIn: 1 }); }   // the sea cave's motes: cold, pale, drifting up (海龍洞, in place of its warm dust)
-    if (kind === 'fireflies') while (acc > 0.12) { acc -= 0.12; E.vfx.spark(c.x + rand(-r, r), rand(0.3, 1.6), c.z + rand(-r * 0.7, r * 0.7), { vx: rand(-0.2, 0.2), vy: rand(-0.05, 0.12), vz: rand(-0.2, 0.2), life: rand(2.5, 4), size: rand(0.03, 0.05), r: 0.75, gg: 1, b: 0.45, shape: 0, flicker: 1, wob: 0.8, ph: rand(0, 9) }); }
-    if (kind === 'sparkles') while (acc > 0.04) { acc -= 0.04; E.vfx.spark(c.x + rand(-r, r), rand(0, 2.5), c.z + rand(-r * 0.7, r * 0.7), { vy: rand(0.1, 0.35), life: rand(2, 3.5), size: rand(0.05, 0.09), r: 1, gg: rand(0.92, 0.98), b: rand(0.78, 0.9), shape: 0, flicker: 1, wob: 0.5, ph: rand(0, 9) }); }   // soft glints (not the pixel squares)
     if (kind === 'bamboo') while (acc > 0.2) { acc -= 0.2; const k = [[0.5, 0.8, 0.28], [0.36, 0.62, 0.2], [0.65, 0.85, 0.4]][(Math.random() * 3) | 0];   // bamboo leaves on the westward wind (the valley: battle 1 and scene 0, the user's call)
       E.vfx.smoke(c.x + rand(-10, 12), rand(3, 5), c.z + rand(-7, 6), { vx: rand(-0.9, -0.4), vy: rand(-0.55, -0.35), vz: rand(-0.1, 0.1), life: 8, size: 0.12, r: k[0], gg: k[1], b: k[2], a: 1, shape: 2, spin: rand(-0.7, 0.7), wob: 0.6, ph: rand(0, 6), floor: 0.05 }); }
     if (kind === 'grass') while (acc > 0.43) { acc -= 0.43; const k = Math.random(); E.vfx.smoke(c.x + rand(-r, r), rand(2, 3.5), c.z + rand(-r * 0.7, r * 0.7), { vx: rand(0.15, 0.4), vy: -rand(0.25, 0.45), life: rand(5, 7), size: rand(0.22, 0.32), r: 0.85 + k * 0.12, gg: 0.68 + k * 0.1, b: 0.25 + k * 0.08, a: 1, shape: 3, spin: rand(-0.6, 0.6), wob: 1.2, ph: rand(0, 6) }); }   // yellow grass blades on the breeze, as the meadow's (battle 8, the user's call)
@@ -159,6 +157,23 @@ function particles(E, kind) {
         for (let i = 0; i < 26; i++) { const x = x0 + rand(-1.2, 1.2), z = z0 + rand(-1, 1);
           petal(x, rand(0.3, 1.4), z, { vx: rand(1.2, 1.9), vy: rand(0.35, 0.7), vz: rand(-0.25, 0.25), g: 0.18, drag: 0.22, life: rand(8, 11), size: rand(0.114, 0.15), wob: 0.7 }); }
       }
+    }
+    if (kind === 'fireflies') {   // fireflies [the user's calls, 2026-11-23: the gaol's, battle 3 and scene 3; then half as many, then 6]: not the steady specks that were dropped
+      // (2026-11-22) but each a bright yellow-green core in a soft halo, low over the floor (never over a wall, the rock or
+      // the void: a spot over no cell one can stand on is passed over), wandering slowly and blinking, alight a second
+      // or so and then dark, hovering in small loops (drifting, they left the floor); about 6 at once, the first frame already full of them at every age (tools/qa/motes.js)
+      const LIFE = 10, N = 6, fly = warm => {
+        for (let i = 0; i < 30; i++) {   // (tries for a spot over the floor: a view with little of it in reach)
+          const x = Math.floor(c.x + rand(-r, r)) + 0.5 + rand(-0.25, 0.25), z = Math.floor(c.z + rand(-r * 0.75, r * 0.7)) + 0.5 + rand(-0.25, 0.25), g = groundH(x, z);   // (near a cell's middle: its loops keep it there)
+          if (E.floorAt ? !E.floorAt(x, z) : Math.abs(g - groundH(c.x, c.z)) > 0.4) continue;   // (over a cell one can stand on; the ground under the view's aim misled: scene 3 aims at the cells' iron post)
+          const o = { vx: rand(-0.02, 0.02), vy: rand(-0.03, 0.03), vz: rand(-0.02, 0.02), life: rand(LIFE * 0.8, LIFE * 1.2), age: warm ? rand(0, LIFE * 0.7) : 0, fadeIn: 1.2, wob: rand(0.3, 0.5), ph: rand(0, 9), blink: rand(2.2, 3.4), floor: g + 0.15 }, y = g + rand(0.35, 1.5);
+          E.vfx.spark(x, y, z, { ...o, size: 0.21, r: 0.55, gg: 0.85, b: 0.25, a: 0.55, shape: 0 });   // the halo (half the first size, both: the user's call)
+          E.vfx.spark(x, y, z, { ...o, size: 0.035, r: 0.9, gg: 1, b: 0.55, a: 1, shape: 1 });          // the core (the same path: the same start)
+          return;
+        }
+      };
+      if (!gust.warm) { gust.warm = 1; for (let i = 0; i < N; i++) fly(true); }
+      while (acc > LIFE / N) { acc -= LIFE / N; fly(false); }
     }
     if (kind === 'leaves') while (acc > 0.18) { acc -= 0.18; E.vfx.smoke(c.x + rand(-r, r), rand(2, 3.5), c.z + rand(-r * 0.7, r * 0.7), { vx: rand(0.15, 0.4), vy: -rand(0.25, 0.45), life: rand(5, 7), size: rand(0.1, 0.15), r: rand(0.6, 0.85), gg: rand(0.55, 0.75), b: 0.25, a: 1, shape: 2, spin: rand(-0.6, 0.6), wob: 1.2, ph: rand(0, 6) }); }   // leaf-shaped, turning as they fall (squares read as pixels: the user)
   });

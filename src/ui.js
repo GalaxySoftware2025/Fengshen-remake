@@ -38,7 +38,7 @@ export class UI {
   card(u) {
     const c = $('card');
     if (!u) { c.classList.add('hidden'); this.cardKey = null; return; }
-    const key = [u.name, u.x, u.y, u.hp, u.mp, u.lv, u.exp, u.atk, u.df, u.spd, u.move, JSON.stringify(u.status)].join();
+    const key = [u.name, u.x, u.y, u.hp, u.mp, u.lv, u.exp, u.atk, u.df, u.spd, u.move, JSON.stringify(u.status), u.side === 'player' ? (u.items || []).join('.') : ''].join();
     if (key === this.cardKey && this.cardUnit === u) return;      // unchanged: skip the DOM rebuild
     this.cardKey = key; this.cardUnit = u;
     c.classList.remove('hidden'); c.classList.toggle('enemy', u.side !== 'player');
@@ -46,7 +46,8 @@ export class UI {
     c.innerHTML = `<div><span class="nm">${u.name}</span><span class="cl">${u.cls || ''}${u.elem ? '・' + u.elem : ''}　Lv ${u.lv}</span></div>
       <div class="bars"><div class="row"><span>生命</span><b>${u.hp} / ${u.mhp}</b></div><div class="bar hp"><i style="width:${u.hp / u.mhp * 100}%"></i></div>
       ${u.mmp ? `<div class="row"><span>法力</span><b>${u.mp} / ${u.mmp}</b></div><div class="bar mp"><i style="width:${u.mp / u.mmp * 100}%"></i></div>` : ''}</div>
-      <div class="st"><span>攻 <b>${u.atk}</b></span><span>防 <b>${u.df}</b></span><span>速 <b>${u.spd}</b></span><span>移 <b>${u.move}</b></span>${u.side === 'player' ? `<span>經驗 <b>${u.exp}</b></span>` : ''}${st ? `<span style="color:#8a1a6a">${st}</span>` : ''}</div>`;
+      <div class="st"><span>攻 <b>${u.atk}</b></span><span>防 <b>${u.df}</b></span><span>速 <b>${u.spd}</b></span><span>移 <b>${u.move}</b></span>${u.side === 'player' ? `<span>經驗 <b>${u.exp}</b></span>` : ''}${st ? `<span style="color:#8a1a6a">${st}</span>` : ''}</div>
+      ${u.side === 'player' && (u.items || []).length ? `<div class="its">${u.items.map(i => `<img src="assets/items/hd/${String(i).padStart(2, '0')}.png" alt="" title="${D.items[i].name}">`).join('')}</div>` : ''}`;   // what a hero carries, its icons [the user's call, 2026-11-22]; an enemy's drops stay unknown
     c.prepend(this.bank.portrait(u.sprite, 3));
   }
   hint(t) { $('hint').textContent = t || ''; }
@@ -118,7 +119,7 @@ export class UI {
     if (!a) { F.classList.add('hidden'); return; }
     F.classList.remove('hidden');
     F.innerHTML = `<div class="vs"><span>${a.name}</span><span>→</span><span>${d.name}</span></div>
-      <div class="big">${f.dmg}${f.kill ? ' <small style="font-size:16px;color:#ff8a6a">擊倒</small>' : ''}</div>
+      <div class="big">${f.dmg}${f.kill ? ' <small style="font-size:calc(16px * var(--fs, 1));color:#ff8a6a">擊倒</small>' : ''}</div>
       <div class="sm"><span>命中 ${f.hit}%</span><span>會心 ${f.crit}%</span><span>剩餘 ${Math.max(0, d.hp - f.dmg)}</span></div>
       <div class="go">${tapOr('再次點擊或按 I 確定')}</div>`;
   }
@@ -140,7 +141,7 @@ export class UI {
   async toast(text, ms) { const t = $('toast'); t.textContent = text; t.classList.remove('hidden'); await sleep(ms || 1000); t.classList.add('hidden'); }
   // ---------- floating labels anchored to world positions (positions updated by main every frame)
   floater(world, text, cls, life) {
-    const e = el('div', cls, text); this.labels.appendChild(e);
+    const e = el('div', cls, text); e.dataset.t = e.textContent; this.labels.appendChild(e);   // (data-t: its outline's copy, style.css .dmg::after)
     this.floaters.push({ e, world: world.clone(), t: 0, life: life || 1.1 });
   }
   hpbar(u) {

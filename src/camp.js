@@ -5,6 +5,8 @@ import * as K from './campaign.js';
 import * as Save from './save.js';
 import { autoPick } from './party.js';
 import { sfx, SFX } from './audio.js';
+import { uiScale } from './uiscale.js';
+import { onFontSize } from './fontsize.js';
 import { keynav } from './keynav.js';
 const { D } = R;
 const $ = id => document.getElementById(id);
@@ -24,20 +26,17 @@ export function slotList(E, box, mode, state) {
       for (const { slot, state: s } of Save.list()) {
         const sum = s && K.summary(s), row = h('div', 'sl' + (s ? '' : ' empty') + (mode === 'save' && slot === Save.AUTO ? ' locked' : ''));
         row.innerHTML = `<span>${slot === Save.AUTO ? '自動記錄' : '記錄' + CN[slot + 1]}</span>` + (s ? `<span>${sum.place}</span><span>${sum.lv}</span><span>${sum.saves}</span><span class="dt">${dateText(s.at)}</span>` : '<span>—</span><span></span><span></span><span></span>');
+        const name = slot === Save.AUTO ? '自動記錄' : '記錄' + CN[slot + 1];
         row.onclick = () => {
-          if (mode === 'load') { if (s) res(s); return; }
+          if (mode === 'load') { if (s) ask(slot, `要${verb('讀取')}${name}嗎？`, () => res(s)); return; }   // [the user's call, 2026-11-22: asked first, as a save is]
           if (slot === Save.AUTO) return E.ui.toast('自動記錄由遊戲自動儲存，無法手動儲存', 1400);   // shown to save too, as the bottom row, but the game's own (written before every battle) [the user's call]
           // [design, the user's request: the original saves at once] ask first, as 出擊 does (否 lit), naming an overwrite
-          draw(); [...box.querySelectorAll('.sl')].find(r => r.dataset.slot === String(slot)).classList.add('pick');
-          const q = h('div', 'lask', `<span>${s ? '要覆蓋記錄' + CN[slot + 1] + '嗎？' : '要儲存至記錄' + CN[slot + 1] + '嗎？'}</span>`), yes = h('button', '', '是'), no = h('button', 'on', '否');
-          no.onclick = () => draw();
-          yes.onclick = () => {
+          ask(slot, s ? `要${verb('覆蓋')}${name}嗎？` : `要${verb('儲存')}至${name}嗎？`, () => {
             state.saves++;
             if (!Save.write(slot, state)) { state.saves--; draw(); return E.ui.toast('無法儲存（瀏覽器不允許存檔）', 1400); }
             sfx(SFX.saved);   // the original's sound for a save (0x8061)
-            E.ui.toast('已儲存至記錄' + CN[slot + 1], 900); draw();
-          };
-          q.append(yes, no); box.insertBefore(q, box.querySelector('.bar'));
+            E.ui.toast('已儲存至' + name, 900); draw();
+          });
         };
         row.dataset.slot = slot;
         t.appendChild(row);
@@ -45,13 +44,24 @@ export function slotList(E, box, mode, state) {
       box.appendChild(t);
       const bar = h('div', 'bar');
       if (mode === 'save') { const b = h('button', '', '匯出檔案'); b.onclick = () => Save.exportFile(state); bar.appendChild(b); }
-      else { const b = h('button', '', '匯入檔案'); b.onclick = async () => { const s = await Save.importFile(); if (s) res(s); else E.ui.toast('不是有效的記錄檔', 1200); }; bar.appendChild(b); }
+      else { const b = h('button', '', '匯入檔案'); b.onclick = async () => { const s = await Save.importFile(); if (s) ask(null, `要${verb('讀取')}${verb('匯入')}的記錄嗎？`, () => res(s)); else E.ui.toast('不是有效的記錄檔', 1200); }; bar.appendChild(b); }
       const x = h('button', '', '返回'); x.onclick = () => res(null); bar.appendChild(x);
       box.appendChild(bar);
+    };
+    // a question over the list, 否 lit (the keyboard's frame on it: keynav prefer), the slot it is about marked
+    const ask = (slot, text, yesDo) => {
+      draw(); if (slot != null) [...box.querySelectorAll('.sl')].find(r => r.dataset.slot === String(slot)).classList.add('pick');
+      const q = h('div', 'lask', `<span>${text}</span>`), yes = h('button', '', '是'), no = h('button', 'on', '否');
+      no.onclick = () => draw(); yes.onclick = yesDo;
+      q.append(yes, no); box.insertBefore(q, box.querySelector('.bar'));
     };
     draw();
   });
 }
+// the open camp's fit, run again when the text's size changes (src/fontsize.js)
+let refit = null; onFontSize(() => { if (refit) requestAnimationFrame(refit); });
+// the action a question asks about, in its own colour (覆蓋, 儲存, 讀取, 回到標題) [the user's call, 2026-11-22]
+export const verb = w => `<em class="verb">${w}</em>`;
 
 // ---------------------------------------------------------------- the camp
 // (shown only on the camp's menu: the jobs that open it, not every scene the campaign passes on the way)
@@ -214,13 +224,25 @@ export async function campScene(E, state, onChange) {
       const z = Math.min(1, innerHeight / 412, (innerWidth - gl - gr) / 760);
       c.style.zoom = z; c.style.setProperty('--vh', innerHeight / z + 'px'); c.style.left = gl + 'px'; c.style.right = gr + 'px';
       const r = c.getBoundingClientRect(); if (Math.abs(r.left - gl) > 2) { c.style.left = gl / z + 'px'; c.style.right = gr / z + 'px'; }   // (a zoom that scales the box's own offsets too)
+    } else if (uiScale() !== 1) {   // a bigger (or smaller) window: the camp zoomed as the rest of the overlay is (--ui, src/uiscale.js: 選單 with it, on its row) [the user's report, 2026-11-21: on a big screen 選單 sat over 查看人物 and the camp read small]
+      const z = uiScale(); c.style.zoom = z; c.style.setProperty('--vh', innerHeight / z + 'px');
     }
+    // a larger text (src/fontsize.js) makes the menu taller, and 選單 (the head row as tall as it): zoomed down further till
+    // the menu's last button is on the screen (the page beside it scrolls in its own box if it must); twice, the head
+    // row refitted at each zoom (選單 is not in the camp: its share of the row changes with the zoom)
     fitHead();
+    for (let k = 0; k < 3; k++) {
+      const last = $('c-menu').lastElementChild, bottom = last ? last.getBoundingClientRect().bottom : 0;
+      if (bottom <= innerHeight - 6) break;
+      const z0 = +c.style.zoom || 1, z = z0 * (innerHeight - 6) / bottom; c.style.zoom = z; c.style.setProperty('--vh', innerHeight / z + 'px'); fitHead();
+    }
   };
-  const fitHead = () => { if (!head) return; head.style.paddingLeft = '0px'; const g = gm && gm.offsetParent ? gm.getBoundingClientRect() : null, z = +campEl.style.zoom || 1;
-    head.style.paddingLeft = g ? Math.max(0, Math.round((g.right + 16 - head.getBoundingClientRect().left) / z)) + 'px' : ''; };   // (in the camp's own pixels: it may be zoomed)
+  const fitHead = () => { if (!head) return; head.style.paddingLeft = '0px'; head.style.minHeight = ''; const g = gm && gm.offsetParent ? gm.getBoundingClientRect() : null, z = +campEl.style.zoom || 1;
+    head.style.paddingLeft = g ? Math.max(0, Math.round((g.right + 16 - head.getBoundingClientRect().left) / z)) + 'px' : '';   // (in the camp's own pixels: it may be zoomed)
+    // the row as tall as 選單, so the menu starts below it (選單 grows with a larger text: it lay over 查看人物, src/fontsize.js)
+    if (g) { const need = (g.bottom + 4 - head.getBoundingClientRect().top) / z; if (need > head.getBoundingClientRect().height / z) head.style.minHeight = Math.ceil(need) + 'px'; } };
   const ro = typeof ResizeObserver !== 'undefined' && gm ? new ResizeObserver(fitHead) : null; if (ro) ro.observe(gm);
-  window.addEventListener('resize', fit); requestAnimationFrame(fit); fit();
+  window.addEventListener('resize', fit); requestAnimationFrame(fit); fit(); refit = fit;   // (and when the text's size changes)
   const refreshParty = onChange;
   // who goes: kept from an earlier visit to this battle's camp if still allowed, else only the heroes it must take
   // (campaign.js campPick)
@@ -265,10 +287,17 @@ export async function campScene(E, state, onChange) {
         if (id === 'go') {
           if (!state.pick.length) { E.ui.toast(globalThis.UI_TEXT.pick, 1000); return open('pick'); }
           for (const b2 of menu.children) b2.classList.toggle('on', b2 === b);
+          box.classList.remove('hidden');   // (left hidden by 返回 out of the records: its question was drawn there unseen, 出擊 dead [the user's report, 2026-11-21])
           if (await lineup(E, box, state, true)) return res({ battle: state.pick.map(c => D.party.find(p => p.cid === c)) });
           return open('pick');
         }
-        if (id === 'title') return res('title');
+        if (id === 'title') {   // asked first [the user's call, 2026-11-22], in the page, 否 lit
+          for (const b2 of menu.children) b2.classList.toggle('on', b2 === b);
+          box.classList.remove('hidden'); box.innerHTML = `<h3>${label}</h3>`;
+          const q = h('div', 'lask', `<span>要${verb(state.test ? '回到測試' : '回到標題')}嗎？${state.test ? '' : '（尚未儲存的進度將會失去）'}</span>`), yes = h('button', '', '是'), no = h('button', 'on', '否');
+          yes.onclick = () => res('title'); no.onclick = () => { open('people'); nav.focus(b, true); };
+          q.append(yes, no); box.appendChild(q); return;
+        }
         open(id);
         // the frame straight onto the page's first item [the user's call, 2026-11-21: 出戰人選 on 林雲, 儲存記錄 on 記錄一]
         const first = FIRST[id] && FIRST[id].map(q => box.querySelector(q)).find(Boolean);
@@ -277,7 +306,7 @@ export async function campScene(E, state, onChange) {
     }
     open('people');
   });
-  nav.stop(); if (ro) ro.disconnect(); window.removeEventListener('resize', fit); campEl.style.zoom = ''; campEl.style.left = campEl.style.right = '';
+  nav.stop(); if (ro) ro.disconnect(); window.removeEventListener('resize', fit); refit = null; campEl.style.zoom = ''; campEl.style.left = campEl.style.right = '';
   E.ui.show('camp', false);
   return result;
 }

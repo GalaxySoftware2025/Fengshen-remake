@@ -150,7 +150,7 @@ function floorPlan(spec) {
   // keepFloor: a flier in a blocked cell stays on the floor level (battle.js floorY): the walls, totems and posts stand on
   // the flagstones and the black between the rooms over the dark, so fading them shows those, never a hole
   const slopes = []; for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (inWell(x, y)) slopes.push([x, y]);   // (tools/qa/sets.js: steps, not level)
-  return { build, openChest, ground: height, particles: 'dust', mood: MOOD, keepFloor: true, slopes,
+  return { build, openChest, ground: height, mood: MOOD, keepFloor: true, slopes,
     props: rows.flatMap((r, y) => [...r].map((k, x) => (k === 'b' || k === 'p' || k === 'G') ? [x, y] : null).filter(Boolean)) };
 }
 // the way up out of the gaol: a flight climbing north over (x0, z0)-(x1, z1), into a dark arch
@@ -365,7 +365,7 @@ async function buildHall(E, FX) {
   for (const [x, z, h] of [[2, 13.05, MID - 0.3], [13.5, 13.05, MID - 0.3], [1.5, 7.05, MID + 1.5], [14.5, 7.05, MID + 1.5]]) torch(S, FX, E, x, z, h);
 }
 export const gaolHall = {
-  build: buildHall, ground: hallGround, particles: 'dust', mood: MOOD, keepFloor: true,   // (as the floors': floorPlan)
+  build: buildHall, ground: hallGround, mood: MOOD, keepFloor: true,   // (as the floors': floorPlan)
   openChest(x, y) { const g = hallChests.get(x + ',' + y); if (!g) return; const p = g.position, S = g.parent; S.remove(g); const o = chest(materials().M, p.x, p.z, p.y, true, 0, 1.4); S.add(o); hallChests.set(x + ',' + y, o); },
   props: HALL_PLAN.flatMap((r, y) => [...r].map((k, x) => k === 'G' ? [x, y] : null).filter(Boolean)),
   slopes: (() => { const out = []; for (let y = 7; y < 15; y++) for (let x = 6; x < 9; x++) out.push([x, y]); return out; })(),
