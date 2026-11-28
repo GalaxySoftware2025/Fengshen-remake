@@ -351,8 +351,9 @@ async function nezhaLevel(a, P) {
   lotus.open(1);
   // 2. the wind-fire wheels flare under his feet and he rises, spinning, the 混天綾 streaming round him
   const wheels = [-1, 1].map(s => { const w = fireWheel(); w.quaternion.setFromUnitVectors(V(0, 0, 1), right.clone().multiplyScalar(0.55).addScaledVector(toCam, 0.85).normalize()); w.side = s; w.scale.setScalar(0.01); vfx.timed(w, 1e9, () => {}); return w; });
-  const putWheels = (dt, grow) => { const f = feet(); for (const w of wheels) {
+  const putWheels = (dt, grow, lit = true) => { const f = feet(); for (const w of wheels) {
     w.position.copy(f).addScaledVector(right, w.side * 0.17).addScaledVector(toCam, 0.08).add(V(0, -0.08, 0)); w.spin.rotation.z -= dt * 22 * w.side; w.scale.setScalar(grow);
+    if (!lit) continue;
     for (let i = 0; i < 3; i++) { const t = rand(3.4, 6.0), q = V(Math.cos(t) * 0.19, Math.sin(t) * 0.19, 0).applyQuaternion(w.quaternion).multiplyScalar(grow).add(w.position);   // the lower rim: the fire licks down and away, clear of his legs
       vfx.flame(q.x, q.y, q.z, { size: rand(0.09, 0.14) * grow, asp: 1.3, life: 0.25, vy: -0.5 }); }
     if (Math.random() < dt * 30) vfx.spark(w.position.x, w.position.y, w.position.z, { vx: rand(-0.5, 0.5), vy: rand(-1.2, -0.4), vz: rand(-0.5, 0.5), g: 2, life: 0.4, size: 0.04, r: 1, gg: 0.7, b: 0.25, shape: 0, flicker: 1, ph: rand(0, 9) }); } };
@@ -381,18 +382,25 @@ async function nezhaLevel(a, P) {
   vfx.burst(caught, { n: 26, speed: 3, cols: [[1, 1, 0.85], [1, 0.8, 0.3]], size: 0.05, life: 0.5, g: 2, shape: 0 });
   vfx.ring(caught, [1, 0.85, 0.4], 0.8, 0.35, { vertical: true, yaw: cam.yaw, y: caught.y, intensity: 1 });
   a.act = null;
-  await anim(0.22, (k, dt = 1 / 60) => { T += dt; putWheels(dt, 1); sashAt(T, dt); });
-  // 4. he comes down, standing (no dive pose: the user's call): the fire bursts out in a ring, the wheels gutter out and
-  // the lotus petals scatter
-  await anim(0.16, (k, dt = 1 / 60) => { T += dt; a.hover = 0.8 * (1 - k * k); putWheels(dt, 1); sashAt(T, dt); });
+  await anim(0.25, (k, dt = 1 / 60) => { T += dt; putWheels(dt, Math.max(0.01, 1 - k), false); sashAt(T, dt); });
+  for (const it of vfx.items) if (wheels.includes(it.mesh)) it.life = 0;
+  // 4. He lands standing and sends the lotus petals out around him.
+  await anim(0.16, (k, dt = 1 / 60) => { T += dt; a.hover = 0.8 * (1 - k * k); sashAt(T, dt); });
   a.hover = 0;
   for (const s of sashes) s.fade(0.5);
-  for (const w of wheels) { const f = w.position.clone(); vfx.smokePuff(f.x, f.y, f.z, { vy: 0.5, life: 0.6, size: 0.15, size1: 0.4, tint: [0.4, 0.36, 0.34] }); const it = vfx.items.find(i => i.mesh === w); if (it) it.life = 0; }
   lotus.scatter();
-  vfx.shake(0.14, 0.25); vfx.ring(P, [1, 0.45, 0.15], 2.2, 0.55, { intensity: 0.9 }); vfx.decal(P, [1, 0.4, 0.1], 1.0, 0.9, { intensity: 0.45 });
-  vfx.light(P.clone().setY(P.y + 0.3), [1, 0.5, 0.2], 14, 0.5, 6);
-  for (let i = 0; i < 18; i++) { const t = i / 18 * Math.PI * 2, sp = rand(2.2, 2.8); vfx.flame(P.x + Math.cos(t) * 0.25, P.y + 0.05, P.z + Math.sin(t) * 0.25, { vx: Math.cos(t) * sp, vz: Math.sin(t) * sp, vy: 0.6, drag: 3, size: rand(0.26, 0.36), asp: 1.6, life: 0.55 }); }
-  vfx.burst(P.clone().setY(P.y + 0.2), { n: 30, speed: 3.5, cols: [[1, 0.95, 0.6], [1, 0.55, 0.15]], size: 0.05, life: 0.6, g: 4, up: 0.6, shape: 0 });
+  const pink = [1, 0.58, 0.78];
+  vfx.shake(0.14, 0.25);
+  vfx.ring(P, pink, 2.2, 0.55, { intensity: 0.8 });
+  vfx.light(P.clone().setY(P.y + 0.3), pink, 10, 0.5, 6);
+  for (let i = 0; i < 24; i++) {
+    const angle = i / 24 * Math.PI * 2, x = Math.cos(angle), z = Math.sin(angle), speed = rand(1.8, 3.3);
+    vfx.smoke(P.x + x * 0.25, P.y + rand(0.12, 0.45), P.z + z * 0.25, {
+      vx: x * speed, vz: z * speed, vy: rand(0.75, 1.65), g: 2.2, drag: 1.5, wob: 0.45,
+      life: rand(0.65, 1.05), size: rand(0.11, 0.18), r: 1, gg: rand(0.46, 0.8), b: rand(0.65, 0.9),
+      shape: 4, spin: rand(-1.2, 1.2), ph: rand(0, 1), floor: P.y + 0.03, settle: 0.2,
+    });
+  }
   await wait(700);
 }
 
@@ -1071,7 +1079,7 @@ export const LEVEL_POSE = {
   p3: spun([1, 0.7, 0], huangLevel),
   // 哪吒: the lotus child [the user's call: from his story]: a lotus opens under him (太乙真人 remade him from lotus after he gave
   // his life back to his parents), the 風火輪 flare at his feet and lift him spinning in his red 混天綾, he flings the 乾坤圈
-  // round the field and snatches it back, and drops spear-first into a burst of fire that scatters the petals
+  // round the field and snatches it back, then lands in a burst of lotus petals
   p4: (a, P) => nezhaLevel(a, P),
   // 姬發: 鳳鳴岐山, the phoenix of Zhou circles him (jifaLevel)
   p5: spun([1, 0.2, 0.25], jifaLevel),

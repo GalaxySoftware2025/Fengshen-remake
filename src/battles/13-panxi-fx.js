@@ -27,6 +27,7 @@ export default {
   winText: '任一我方角色抵達姜子牙身旁', loseText: '姜子牙葬身火海 · 林雲陣亡',
   // the forest east of the board is already ablaze
   stage(E) { ablaze(E, 31); },
+  restore(E) { ablaze(E, 31); for (const col of G.burnt) burnCol(E, col, 1); },
   roundStart: (E, ev) => fireAdvance(E, ev.col, ev.victims),
   async trigger(E) { E.cam.shot(E.tileCenter(15, 7), { dist: 13, pitch: 0.5, yaw: 0.4 }); await E.ui.toast('伏兵現身！', 1200); E.cam.release(); },
   async intro(E) {

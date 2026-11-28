@@ -51,6 +51,7 @@ export function keynav(root, { items, start, back, prefer, groups = [] }) {
   };
   const key = e => {
     if (!shown(root) || root.classList.contains('hidden')) return;
+    if (document.getElementById('controls')?.matches(':not(.hidden)') && !root.closest('#controls')) return;
     const d = Keys.dirOf(e), ok = Keys.is(e, 'ok'), cancel = Keys.is(e, 'cancel');
     if (!d && !ok && !cancel) return;
     e.preventDefault(); e.stopImmediatePropagation();   // (not the battle's own keys: its cursor and menus are not on screen)

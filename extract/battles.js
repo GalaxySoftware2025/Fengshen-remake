@@ -137,7 +137,11 @@ export function sheetImage(R, gfx, frames = 9) {   // a unit graphic's 9 frames,
   return img;
 }
 const names = R => Array.from({ length: 73 }, (_, i) => s(R, R.L(0x39c86 + 4 * i))[0]);
-const growth = (R, cid) => { const p = R.L(0x3bbee + 4 * cid); return Array.from({ length: 99 }, (_, lv) => R.list(p + 6 * lv, 6)); };
+const growth = (R, cid, width = 6) => {
+  // The original growth lookup also runs on guest IDs, with addresses wrapped by the 68000 bus.
+  const p = R.L(0x3bbee + 4 * cid) & 0xffffff;
+  return Array.from({ length: 99 }, (_, lv) => R.list(p + 6 * lv, width));
+};
 // the spells, items and their menu texts (records led by their bank byte; descriptions with full-width digits)
 const FW = t => t.replace(/[0-9]/g, d => String.fromCharCode(0xFF10 + +d));
 export function spells(R) {
@@ -160,7 +164,9 @@ export function common(R, sheets) {
   }
   const ct = R.bytes(0x38476, 2 + 2 * 7 * 21);
   const shape = (a, n) => Array.from({ length: n }, (_, k) => [(R.B(a + 2 * k) << 24) >> 24, (R.B(a + 2 * k + 1) << 24) >> 24]);
-  return { names: NAMES, heroes, spells: spells(R), items: items(R), itemDesc: itemDesc(R),
+  // Keep the guest stats. Their out-of-table spell bytes have no defined progression.
+  const guestGrowth = { 12: growth(R, 12, 5), 54: growth(R, 54, 5) };
+  return { names: NAMES, heroes, guestGrowth, spells: spells(R), items: items(R), itemDesc: itemDesc(R),
     costs: Array.from({ length: 21 }, (_, mt) => Array.from({ length: 7 }, (_, t) => ct[2 + mt * 14 + 2 * t])),
     missTable: R.list(0xf8a6, 9), critTable: R.list(0xf8af, 9),
     expTable: Array.from({ length: 12 }, (_, k) => R.W(0x12406 + 4 * k)),   // the immediates the routine at 0x12372 lays out

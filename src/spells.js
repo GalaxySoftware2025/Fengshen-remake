@@ -3,6 +3,7 @@
 //   ctx.hit(i) shows the result on target i (all when omitted), ctx.pose(kind) drives the caster's sprite pose.
 import * as THREE from 'three';
 import { rand, effectH } from './world.js';
+import { preload } from './audio.js';
 import { NOISE } from './vfx.js';
 import { V, ease, basis, swordMesh, pointAlong, bezier, trail, intro, outro, DARK, ticker, cueAt, facing, yawOf, swirl, arrowMesh, flameRing, LEAF, talismanTex, petalGeo } from './spellkit.js';
 import { iceMaterial, shardGeometry, chunkGeometry, shatter, frost } from './elements.js';
@@ -148,17 +149,18 @@ async function arrow(ctx, wind) {
     else if (hit) for (const m of g.userData.glow) m.material.opacity *= 0.85;
   }, () => { rib.end(); core.end(); for (const [, r] of helix) r.end(); g.visible = false; }));
   {
-    // whirlwind: a twisting funnel with leaves and dust caught in it
+    // 燕蓉's whirlwind lifts leaves. 黃飛虎's lifts grit.
     await ctx.wait(250);
-    swirl(v, ctx.at.clone().setY(ctx.at.y), wind ? col : [0.85, 0.95, 0.8], 0.35, 1.25, 3.2, 1.9, { speed: 5, twist: 5, sway: true, foam: [0.9, 1, 0.9], intensity: 0.75, soft: true });
+    const air = wind ? [0.85, 1, 0.9] : [0.9, 0.96, 1], debris = wind ? [0.5, 0.75, 0.3] : [0.58, 0.48, 0.36];
+    swirl(v, ctx.at, wind ? col : [0.75, 0.86, 0.95], 0.35, 1.25, 3.2, 1.9, { speed: 5, twist: 5, sway: true, foam: air, intensity: 0.75, soft: true });
     for (let i = 0; i < 90; i++) later(ctx, i * 16, () => {
-      const ang = rand(0, 6.28), r = rand(0.3, 0.9), leaf = Math.random() < 0.5;
-      const cc = leaf ? [[0.45, 0.75, 0.25], [0.6, 0.85, 0.35]][(Math.random() * 2) | 0] : [0.85, 1, 0.9];
-      (leaf ? v.smoke.bind(v) : v.spark.bind(v))(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(0.05, 0.6), ctx.at.z + Math.sin(ang) * r, { vy: rand(1.2, 2.4), life: rand(0.8, 1.3), size: leaf ? rand(0.06, 0.1) : 0.05, r: cc[0], gg: cc[1], b: cc[2], a: 1, shape: 1, orb: { x: ctx.at.x, z: ctx.at.z, w: rand(7, 11) } });
+      const ang = rand(0, 6.28), r = rand(0.3, 0.9), solid = Math.random() < 0.5;
+      const cc = solid ? (wind && Math.random() < 0.5 ? [0.6, 0.85, 0.35] : debris) : air;
+      (solid ? v.smoke.bind(v) : v.spark.bind(v))(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(0.05, 0.6), ctx.at.z + Math.sin(ang) * r, { vy: rand(1.2, 2.4), life: rand(0.8, 1.3), size: solid ? rand(0.06, 0.1) : 0.05, r: cc[0], gg: cc[1], b: cc[2], a: 1, shape: 1, orb: { x: ctx.at.x, z: ctx.at.z, w: rand(7, 11) } });
     });
     for (let i = 0; i < 16; i++) { const ang = rand(0, 6.28); v.smokePuff(ctx.at.x + Math.cos(ang) * 0.6, ctx.at.y + 0.15, ctx.at.z + Math.sin(ang) * 0.6, { vy: rand(0.2, 0.6), life: rand(1, 1.6), size: 0.45, size1: 1.2, tint: [0.55, 0.5, 0.4], orb: { x: ctx.at.x, z: ctx.at.z, w: 5 } }); }
-    // as it dies the dust and leaves it carried settle round the target
-    later(ctx, 1700, () => { for (let i = 0; i < 24; i++) { const ang = rand(0, 6.28), r = rand(0.2, 1.1); v.smoke(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(1, 2.4), ctx.at.z + Math.sin(ang) * r, { vx: rand(-0.3, 0.3), vy: -rand(0.3, 0.7), life: rand(1.2, 1.8), size: rand(0.06, 0.1), r: 0.5, gg: 0.75, b: 0.3, a: 1, shape: 1, wob: 1.4, ph: rand(0, 6), floor: ctx.at.y + 0.03 }); } });
+    // The debris falls back around the target as the funnel fades.
+    later(ctx, 1700, () => { for (let i = 0; i < 24; i++) { const ang = rand(0, 6.28), r = rand(0.2, 1.1); v.smoke(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(1, 2.4), ctx.at.z + Math.sin(ang) * r, { vx: rand(-0.3, 0.3), vy: -rand(0.3, 0.7), life: rand(1.2, 1.8), size: rand(0.06, 0.1), r: debris[0], gg: debris[1], b: debris[2], a: 1, shape: 1, wob: wind ? 1.4 : 0.3, ph: rand(0, 6), floor: ctx.at.y + 0.03 }); } });
     await ctx.until(E - 0.2);
   }
   outro(ctx);
@@ -441,14 +443,14 @@ async function dream(ctx) {
   ticker(v, E - 0.3 - ctx.now(), (k, dt, t) => { for (const a of ctx.targets) a.flash = 0.35 * (1 - k) * (Math.sin(t * 9) > 0.3 ? 1 : 0); if (Math.random() < 0.25) v.spark(at.x + rand(-0.4, 0.4), at.y + rand(0.8, 1.4), at.z + rand(-0.4, 0.4), { vy: rand(0.1, 0.3), life: 1.2, size: 0.07, r: 1, gg: 0.7, b: 0.9, shape: 0, wob: 0.6, ph: rand(0, 6) }); }, () => { for (const a of ctx.targets) a.flash = 0; });   // (the target drowses, flickering, as the original's)
   ctx.hit(); await ctx.until(E - 0.1); outro(ctx);
 }
+export const DRAGON_SPLASH_DELAY = 1.6;   // splash starts here in spell53.ogg (tools/sfx/edit.py)
 async function dragon(ctx) {
   const col = [0.35, 0.7, 1], v = ctx.vfx;
+  preload('spell53');
   await intro(ctx, col, { dur: 900, dist: 13, pitch: 0.3 });
   DARK(ctx, 0.9, 0.92, 0.75, 0.42);                        // storm: the world turns a deep night-blue (stronger: on a sunlit map the old 0.62 read as a rainy afternoon)
   v.rain(ctx.at, 3.4, { n: 600 });
   for (let i = 0; i < 60; i++) v.smoke(ctx.at.x + rand(-6, 6), ctx.at.y + rand(7, 9), ctx.at.z + rand(-5, 5), { vx: rand(-0.4, 0.4), life: 3.4, size: 2.4, size1: 3.6, r: 0.06, gg: 0.08, b: 0.14, a: 0.7, shape: -1, fadeIn: 0.8 });
-  // [the original's time, tools/rom/spelltime.py: its first sound 2.6 s after the cast begins, its second 1.5 s later,
-  // the effect over at 5.1 s] the dragon comes up through the ground on the first (it surfaces 0.23 s into its path)
   const FIRST = 2.6, END = 5.1;
   await ctx.until(FIRST - 1.4);
   ctx.cam.shot(ctx.at.clone().add(V(0, 2.0, 0)), { cine: true, dist: 12, pitch: 0.36, yaw: 0.4, speed: 1.8 });   // [remade next-gen, 2026-10-23] low, looking up into the storm
@@ -469,7 +471,7 @@ async function dragon(ctx) {
         float tail = smoothstep(0.0, 0.06, vUv.x);
         gl_FragColor = vec4(col * 1.4, tail); }`,
   });
-  const body = new THREE.Mesh(new THREE.BufferGeometry(), mat); body.renderOrder = 6; body.frustumCulled = false;
+  const body = new THREE.Mesh(new THREE.BufferGeometry(), mat); body.name = 'Water dragon'; body.renderOrder = 6; body.frustumCulled = false;
   const head = new THREE.Group();
   const skull = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.0, 8), new THREE.MeshStandardMaterial({ color: 0x2a6fd0, emissive: 0x1a4aa0, emissiveIntensity: 1.2, metalness: 0.4, roughness: 0.3 }));
   skull.rotation.x = Math.PI / 2; skull.position.z = 0.35; head.add(skull);
@@ -483,54 +485,91 @@ async function dragon(ctx) {
   }
   // [the user's call] the dragon bursts up out of the ground under the target and spirals up into the storm, not down
   // onto it: out of the earth through the target, round it in a widening coil, away into the clouds
-  const g0 = effectH(ctx.at.x, ctx.at.z);
-  // (a slower, lower coil than it was [the user's call, next-gen: the dragon on screen]: it rises round the target and the lifted target, its head
-  // turning in view, before it climbs into the storm)
-  const path = t => { const a = t * 8 + 1.2, r = 0.2 + Math.min(1, t * 1.8) * 2.6, y = g0 - 1.4 + t * 6.5 + Math.max(0, t - 0.8) * 8; return V(ctx.at.x + Math.cos(a) * r, y, ctx.at.z + Math.sin(a) * r * 0.8); };
-  let erupted = false;
+  const g0 = ctx.at.y;
+  const target = ctx.targets[0], home = target?.chest() ?? ctx.at.clone().add(V(0, 0.5, 0));
+  const neckOffset = 0.45, neckAtRest = home.y - neckOffset;
+  const path = t => {
+    const a = t * 8 + 1.2, r = 0.2 + Math.min(1, t * 1.8) * 2.6;
+    const y = g0 - 1.4 + t * 6.5 + Math.max(0, t - 0.8) * 8;
+    // Stretch the climb above the pickup point by 50%. The dragon and its passenger share this path.
+    const raisedY = y + 0.5 * Math.max(0, y - neckAtRest);
+    return V(ctx.at.x + Math.cos(a) * r, raisedY, ctx.at.z + Math.sin(a) * r * 0.8);
+  };
   // the ground bursts open where it comes through: a spiralling geyser of water round the target, with the spell's
   // first sound (the original's: the target lifted)
   const erupt = () => {
-    erupted = true; ctx.cue(); const base = ctx.at.clone().setY(g0);
+    ctx.cue(); const base = ctx.at;
     v.impact(ctx.at, col, 1.6); v.flash([0.7, 0.85, 1], 0.25); v.shake(0.25, 0.4); v.hitstop = 0.08;
-    swirl(v, base, [0.15, 0.45, 1], 1.0, 0.85, 6.5, 1.8, { speed: 3, twist: 6, foam: [0.85, 0.95, 1], intensity: 1.3 });
-    swirl(v, base, [0.4, 0.75, 1], 0.6, 0.55, 7, 1.8, { speed: -5, twist: 3, intensity: 0.8 });
+    swirl(v, base, [0.15, 0.45, 1], 1.0, 0.85, 6.5, 1.8, { speed: 3, twist: 6, foam: [0.85, 0.95, 1], intensity: 0.85 });
+    swirl(v, base, [0.4, 0.75, 1], 0.6, 0.55, 7, 1.8, { speed: -5, twist: 3, intensity: 0.45 });
     for (let i = 0; i < 30; i++) { const a = rand(0, 6.28), s = rand(1.5, 3.5); v.smokePuff(ctx.at.x + Math.cos(a) * 0.9, g0 + 0.1, ctx.at.z + Math.sin(a) * 0.9, { vx: Math.cos(a) * s, vy: rand(0.6, 2), vz: Math.sin(a) * s, drag: 2, life: rand(1, 1.8), size: 0.5, size1: 1.4, tint: [0.7, 0.85, 1] }); }
     for (let i = 0; i < 160; i++) { const a = rand(0, 6.28), s = rand(2, 7); v.spark(ctx.at.x, g0 + 0.3, ctx.at.z, { vx: Math.cos(a) * s * 0.5, vy: rand(3, 9), vz: Math.sin(a) * s * 0.5, g: 14, life: rand(0.8, 1.4), size: rand(0.04, 0.08), r: 0.7, gg: 0.9, b: 1, shape: 1 }); }
     v.ring(ctx.at, [0.6, 0.85, 1], 3.5, 1); v.ring(ctx.at, [1, 1, 1], 2, 0.6);
   };
-  // the dragon king itself, as the original shows it (its own sprite, assets/fx/summon_53.png): coiled over the target in
-  // the storm, materialising out of it in a water-blue aura before its dragon comes up through the ground
+  // The Dragon King materialises above the target and fades as the water dragon takes over.
   const king = beastSprite(v, 53, 2.6, PAL.water), kingAt = ctx.at.clone().add(V(0, 2.6, 0)).addScaledVector(basis(ctx).toCam, -1.2);   // (in frame, behind the target)
-  v.world.scene.add(king); king.position.copy(kingAt);
-  v.timed(king, END - (FIRST - 1.4) - 0.3, (k, dt, t) => { const U = king.userData; U.fit(); U.face(); U.set('uT', t); U.set('uK', Math.min(1, t / 0.8) * Math.min(1, (END - (FIRST - 1.4) - 0.3 - t) / 0.5)); king.position.y = kingAt.y + Math.sin(t * 1.6) * 0.12; });
+  king.position.copy(kingAt);
+  const kingLife = FIRST + 0.6 - ctx.now();
+  v.timed(king, kingLife, (k, dt, t) => { const U = king.userData; U.fit(); U.face(); U.set('uT', t); U.set('uK', Math.min(1, t / 0.8) * Math.min(1, (kingLife - t) / 0.6)); king.position.y = kingAt.y + Math.sin(t * 1.6) * 0.12; });
   await ctx.until(FIRST - 0.48);   // (it breaks the surface 0.48 s into its path: on the original's first sound)
-  v.timed(body, 3.4, (k, dt, t) => {
+  const bodyAt = ctx.now(), bodyLife = END - bodyAt;
+  const headAt = now => Math.min(1.35, (now - bodyAt) / 2.6);
+  v.timed(body, bodyLife, (k, dt, t) => {
     mat.uniforms.uT.value = t;
-    const lead = Math.min(1.35, t / 2.6);
+    const lead = headAt(ctx.now());
     for (let i = 0; i < N; i++) pts[i] = path(Math.max(0, Math.min(1.3, lead - i * 0.0085)));
     const curve = new THREE.CatmullRomCurve3(pts.slice().reverse());
     body.geometry.dispose(); body.geometry = new THREE.TubeGeometry(curve, 120, 0.36, 10, false);
     const hp = pts[0], nx = path(Math.min(1.3, lead + 0.01)); head.position.copy(hp); head.lookAt(nx); head.visible = lead < 1.15 && hp.y > g0 - 0.3;
     body.visible = lead - (N - 1) * 0.0085 < 1.15;
-    if (!erupted && hp.y > g0 - 0.2) erupt();
     if (head.visible) { v.light(hp, col, 35, 0.06, 8); for (let i = 0; i < 3; i++) { const q = pts[(Math.random() * N) | 0]; if (q.y > g0) v.spark(q.x + rand(-0.2, 0.2), q.y + rand(-0.2, 0.2), q.z + rand(-0.2, 0.2), { vy: rand(-1, 0.2), g: 4, life: 0.6, size: rand(0.04, 0.07), r: 0.6, gg: 0.85, b: 1, shape: 1 }); } }
   });
-  v.timed(head, 3.4, () => {}); head.scale.setScalar(1.5);
-  // as in the original, the target is lifted: up into the coil of water, turning, spirals of water streaming round it
-  const T0 = ctx.targets[0], face0 = T0 && T0.u.facing, spin = [0, 1, 2].map(i => energyStreak(v, PAL.water, 20, 0.16, i * 3.7, { taper: 0.95 })), up0 = ctx.at.y;
-  ticker(v, 1.45, (k, dt, t) => { if (T0) { T0.lift = 2.2 * Math.sin(Math.min(1, k * 1.3) * Math.PI / 2); T0.u.facing = ['down', 'right', 'up', 'left'][Math.floor(t * 9) % 4]; }
-    spin.forEach((st, i) => { const a = t * 7 + i * 2.1, r = 0.9 + 0.2 * Math.sin(t * 3 + i); st.push(V(ctx.at.x + Math.cos(a) * r, up0 + 0.3 + k * 2.4 + i * 0.25, ctx.at.z + Math.sin(a) * r * 0.85)); }); }, () => spin.forEach(st => st.end()));
-  // the original's second sound (1.5 s after its first): the target slammed down; here the storm's lightning strikes
-  // it from the clouds the dragon has gone up into and dashes it to the ground
-  await ctx.until(FIRST + (ctx.track[1] || 1.5) - 0.12);
-  ctx.cam.shot(ctx.at.clone().add(V(0, 0.8, 0)), { cine: true, dist: 9, pitch: 0.42, yaw: 0.4, speed: 4 });
-  if (T0) ticker(v, 0.12, k => { T0.lift = 2.2 * (1 - k * k); }, () => { T0.lift = 0; T0.u.facing = face0; });
-  await ctx.until(FIRST + (ctx.track[1] || 1.5));
-  for (let i = 0; i < 24; i++) { const a = rand(0, 6.28), sp = rand(2, 6); v.spark(ctx.at.x, up0 + 0.2, ctx.at.z, { vx: Math.cos(a) * sp, vy: rand(2, 6), vz: Math.sin(a) * sp, g: 12, life: rand(0.5, 1), size: rand(0.04, 0.08), r: 0.7, gg: 0.9, b: 1, shape: 1, floor: up0 + 0.02 }); }   // the splash
+  v.timed(head, bodyLife, () => {}); head.scale.setScalar(1.5);
+  await ctx.until(FIRST);
+  // Start the roar, thunder and splash from the same game-clock cue as the lift.
+  const riseAt = ctx.now(), thunderAt = riseAt + (ctx.track[1] ?? 1.5), splashAt = riseAt + DRAGON_SPLASH_DELAY;
+  erupt();
+  const facingBefore = target?.u.facing, off = target?.off.clone(), liftBefore = target?.lift ?? 0;
+  const dropAt = thunderAt - 0.25;
+  // Carry the target just inside the dragon's neck in the same spiral. Blend it in as the neck clears the ground.
+  const carry = now => {
+    const neck = path(Math.max(0, headAt(now) - 0.085));
+    neck.x = THREE.MathUtils.lerp(neck.x, ctx.at.x, 0.23);
+    neck.z = THREE.MathUtils.lerp(neck.z, ctx.at.z, 0.23);
+    neck.y += neckOffset;
+    const pull = THREE.MathUtils.smoothstep(neck.y - home.y, 0, 0.65);
+    return neck.lerp(home, 1 - pull);
+  };
+  const release = carry(dropAt);
+  const spin = [0, 1, 2].map(i => energyStreak(v, PAL.water, 20, 0.16, i * 3.7, { taper: 0.95 }));
+  const focus = ctx.at.clone();
+  ctx.cam.shot(focus.setY(g0 + 1.8), { cine: true, dist: 12.5, pitch: 0.32, yaw: 0.4, speed: 5 });
+  let carried = home;
+  ticker(v, splashAt - ctx.now(), (k, dt, t) => {
+    const now = ctx.now();
+    if (now >= splashAt) return;
+    carried = now < dropAt ? carry(now) : release.clone().lerp(home, ((now - dropAt) / (splashAt - dropAt)) ** 2);
+    const lift = carried.y - home.y;
+    if (target) {
+      target.off.set(off.x + carried.x - home.x, off.y + carried.z - home.z);
+      target.lift = liftBefore + lift;
+      target.u.facing = ['down', 'right', 'up', 'left'][Math.floor(t * 9) % 4];
+    }
+    ctx.cam.focus(focus.copy(ctx.at).lerp(carried, 0.45).setY(g0 + 1.8 + lift * 0.4));
+    spin.forEach((st, i) => {
+      const a = t * 7 + i * 2.1, r = 0.62 + 0.14 * Math.sin(t * 3 + i);
+      st.push(V(carried.x + Math.cos(a) * r, carried.y - 0.2 + i * 0.23, carried.z + Math.sin(a) * r * 0.85));
+    });
+  }, () => spin.forEach(st => st.end()));
+  await ctx.until(thunderAt);
+  const sky = ctx.at.clone().setY(g0 + 10), strike = target?.chest() ?? carried;
+  for (let i = 0; i < 3; i++) v.bolt(sky.clone().add(V(rand(-0.6, 0.6), 0, rand(-0.4, 0.4))), strike, [0.75, 0.9, 1], 0.32, { width: 0.09 });
+  await ctx.until(splashAt);
+  if (target) { target.off.copy(off); target.lift = liftBefore; target.u.facing = facingBefore; }
+  ctx.cam.shot(focus.copy(ctx.at).setY(g0 + 0.8), { cine: true, dist: 9, pitch: 0.42, yaw: 0.4, speed: 4 });
+  for (let i = 0; i < 24; i++) { const a = rand(0, 6.28), sp = rand(2, 6); v.spark(ctx.at.x, g0 + 0.2, ctx.at.z, { vx: Math.cos(a) * sp, vy: rand(2, 6), vz: Math.sin(a) * sp, g: 12, life: rand(0.5, 1), size: rand(0.04, 0.08), r: 0.7, gg: 0.9, b: 1, shape: 1, floor: g0 + 0.02 }); }
   v.decal(ctx.at, [0.03, 0.05, 0.1], 1.4, 1.6, {});
-  const sky = ctx.at.clone().setY(ctx.at.y + 9), tg = ctx.at.clone().setY(ctx.at.y + 0.4);
-  for (let i = 0; i < 3; i++) v.bolt(sky.clone().add(V(rand(-0.6, 0.6), 0, rand(-0.4, 0.4))), tg, [0.75, 0.9, 1], 0.35, { width: 0.09 });
+  const tg = ctx.at.clone().setY(g0 + 0.4);
   v.impact(tg, col, 1.4); v.flash([0.85, 0.92, 1], 0.3); v.shake(0.25, 0.35); v.ring(ctx.at, [0.6, 0.85, 1], 3, 0.6); v.hitstop = 0.08;
   ctx.hit(); await ctx.until(END);
   outro(ctx);

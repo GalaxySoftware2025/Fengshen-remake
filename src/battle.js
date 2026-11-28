@@ -11,7 +11,7 @@ import { quality, onQuality, frameGate, capOf, HOLD } from './quality.js';
 import { toUI } from './uiscale.js';
 import * as Keys from './keys.js';
 import { VFX } from './vfx.js';
-import { playSpell, playItem, arrowMesh, scripted, beastGain } from './spells.js';
+import { playSpell, playItem, arrowMesh, scripted, beastGain, DRAGON_SPLASH_DELAY } from './spells.js';
 export { beastGain };   // (src/scene.js: a summon gained, E.beastGain; the scene player imports none of the spells)
 import { spriteKey } from './sprites.js';
 import { UI, spellDesc, itemDesc } from './ui.js';
@@ -706,17 +706,20 @@ let drag = null;
 export function setupInput() {
   const cv = world.renderer.domElement;
   cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('pointerdown', e => { if (e.button === 2 || e.button === 1) drag = { x: e.clientX, y: e.clientY, moved: 0, b: e.button }; });
+  cv.addEventListener('pointerdown', e => { if (!Keys.menuLayer() && (e.button === 2 || e.button === 1)) drag = { x: e.clientX, y: e.clientY, moved: 0, b: e.button }; });
   window.addEventListener('pointermove', e => {
+    if (Keys.menuLayer()) { drag = null; return; }
     if (drag) { const dx = e.clientX - drag.x; drag.moved += Math.abs(dx) + Math.abs(e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; }
     const t = pick(e); if (t && (!hoverTile || t[0] !== hoverTile[0] || t[1] !== hoverTile[1])) { hoverTile = t; cursorTile = t; pushHover(t); }
   });
   window.addEventListener('pointerup', e => {
+    if (Keys.menuLayer()) { drag = null; return; }
     if (drag && e.button === drag.b) { if (drag.moved <= 6 && e.button === 2) push({ k: 'B' }); drag = null; return; }
     if (e.button === 0 && e.target === cv) { const t = pick(e); if (t) push({ k: 'click', t }); else push({ k: 'clickoff' }); }
   });
   cv.addEventListener('wheel', e => e.preventDefault(), { passive: false });   // no zoom [the user's call, 2026-10-29: the wheel zoomed 7-26]; nor the page's (a trackpad pinch is a ctrl-wheel)
   window.addEventListener('keydown', e => {
+    if (Keys.menuLayer()) return;
     if (Keys.is(e, 'fast')) { timeScale = 3; e.preventDefault(); return; }
     if (Keys.is(e, 'danger')) { e.preventDefault(); return push({ k: 'TAB' }); }
     if ((Keys.is(e, 'turnLeft') || Keys.is(e, 'turnRight')) && !$('hud').classList.contains('hidden')) return cam.rotate(Keys.is(e, 'turnLeft') ? -1 : 1);   // (only while the battle is on screen)
@@ -732,7 +735,7 @@ export function setupInput() {
     }
   });
   window.addEventListener('keyup', e => { if (Keys.is(e, 'fast')) timeScale = 1; });
-  document.addEventListener('click', () => ui && ui.advance());
+  document.addEventListener('click', () => { if (!Keys.menuLayer()) ui?.advance(); });
 }
 
 // ---------------------------------------------------------------- presentation helpers
@@ -1162,6 +1165,7 @@ function landResult(t, r) {
   if (r.dmg !== undefined) { t.hp = Math.max(0, t.hp - r.dmg); t.hitT = gameT; }
   else if (r.restore) { t.hp = r.restore.hp; t.mp = r.restore.mp; }
   r.applied = true;
+  ui.refreshCard(t);
 }
 export function spellCtx(u, at, targets, results, cells) {
   const a = actorOf(u), ctx = {
@@ -1192,11 +1196,12 @@ async function levelUpPlay(u, ch) {
   if (pose) await pose(a, P); else { vfx.pillar(P, [1, 0.85, 0.4], 0.5, 4, 1.6, { intensity: 0.8, grow: 1 }); await wait(1200); }
   await wait(600);   // hold the final pose
   a.act = null; a.hover = 0; a.off.set(0, 0); u.facing = face;
-  const parts = [ch.hp && '生命 +' + ch.hp, ch.mp && '法力 +' + ch.mp, ch.atk && '攻擊 +' + ch.atk, ch.df && '防禦 +' + ch.df, ch.spd && '速度 +' + ch.spd].filter(Boolean);
+  const parts = [['生命', ch.hp], ['法力', ch.mp], ['攻擊', ch.atk], ['防禦', ch.df], ['速度', ch.spd]]
+    .filter(([, change]) => change).map(([label, change]) => `${label} ${change > 0 ? '+' : ''}${change}`);
   await ui.say(u.name + ' 等級提升為 ' + ch.lv + ' 級。' + (parts.length ? '　' + parts.join('　') : '') + (ch.spell != null ? '\n學會了「' + D.spells[ch.spell].name + '」！' : ''), null, 2600);
 }
-export async function gainExp(u, amount) {
-  if (u.side !== 'player' || u.guest || amount <= 0) return;
+export async function gainExp(u, amount, { allowGuest = false } = {}) {
+  if (u.side !== 'player' || (u.guest && !allowGuest) || amount <= 0) return;
   // the experience gained, in gold over the hero after each attack, spell or item (the user's call), read before a level-up
   const a = actorOf(u); if (a && a.head) { await wait(300); ui.floater(a.head().add(V(0, 0.15, 0)), '經驗 +' + amount, 'dmg exp', 1.4); await wait(650); }   // (a beat after the blow lands: the user's call)
   u.exp += amount;
@@ -1244,7 +1249,12 @@ export async function doAttack(au, du) {
   const rider = R.afterBlow(au, du, r);   // (a sleeper woken, landed or not; the sleep or poison some blows carry)
   if (rider) await statusPop(du, rider);
   if (r.miss) return;
-  if (du.hp <= 0) { du.alive = false; await killAnim(du); await dropFind(au, du); }
+  if (du.hp <= 0) {
+    du.alive = false;
+    await killAnim(du);
+    if (au.side === 'player' && du.side !== 'enemy') return;   // original 0xF04E: an allied kill gives neither a drop nor EXP
+    await dropFind(au, du);
+  }
   if (au.side === 'player') await gainExp(au, R.expFor(au, du, !du.alive));
 }
 // a status shown by the unit: its glyph, as the original flashes 封, 眠 or 毒 beside it [ROM 0x218E0, 0x582E, 0x218F6]
@@ -1257,6 +1267,7 @@ async function statusPop(u, kind) {
 // number, even +0, as the original's), then its statuses tick, each by its glyph; poison's damage, and its death
 async function turnStartFx(u, res) {
   const a = actorOf(u); if (!a || u.away || !res.ev.length) return;
+  ui.refreshCard(u);
   cam.release(); cam.focus(a.pos);
   for (const e of res.ev) {
     const p = () => a.head().add(V(0, 0.15, 0));
@@ -1358,8 +1369,8 @@ function later(fn, ms) { if (ms <= 0) fn(); else wait(ms).then(fn); }
 // 0x8086 in 炎殺 (the fireball's burst, a long flame), 三昧真火 (the column: a fireball bursting on the ground, a fire whoosh), 煉獄之火 (hellfire breathing up out of the pit; then the eruption)
 // and 天火燎原 (a burst of flame with fireballs bursting in it); 0x80a0 in 龍王 (the dragon's roar, the sea crashing).
 // spell -> { effect: assets/audio/<name>.ogg, or a list: a name for each request of it in turn }. A name is played once
-// where the effect is first asked for (not held, not again: it is the whole of that part of the spell); the rest of the
-// spell's sounds and all its timing as they were (data/spellsound.js stays the original's). Made by tools/sfx/spellsfx.py
+// where the effect is first asked for. 龍王's roar and splash share a clip, with each part cued on the game clock.
+// The original tracks are in data/spellsound.js. Made by tools/sfx/spellsfx.py
 // (8, 20, 52) and tools/sfx/edit.py (the rest: CC0 recordings, tools/sfx/sources.json); test/spellsound.mjs
 export const SPELL_SND_NEW = { 2: { 0x8079: 'spell02' }, 8: { 0x8079: 'spell08' }, 20: { 0x8079: 'spell20' }, 22: { 0x8086: 'spell22' }, 23: { 0x8086: 'spell23' }, 24: { 0x8086: ['spell24a', 'spell24b'] }, 25: { 0x8086: 'spell25' }, 52: { 0x8079: 'spell52' }, 53: { 0x80a0: 'spell53' } };
 function spellSounds(id) {
@@ -1368,7 +1379,11 @@ function spellSounds(id) {
     if (swap[snd]) {   // (on the effect's channels, as it: a later sound there cuts it)
       const k = asked.get(snd) || 0; asked.set(snd, k + 1);
       const name = Array.isArray(swap[snd]) ? swap[snd][k] : k ? null : swap[snd];
-      if (name) later(() => sfx(name, { as: snd, ch: chOf(snd) }), f * 1000 / 60);
+      if (name === 'spell53') {
+        const ch = chOf(snd), delay = f / 60;
+        later(() => sfx(name, { as: snd, ch, duration: DRAGON_SPLASH_DELAY }), delay * 1000);
+        later(() => sfx(name, { ch, offset: DRAGON_SPLASH_DELAY }), (delay + DRAGON_SPLASH_DELAY) * 1000);
+      } else if (name) later(() => sfx(name, { as: snd, ch: chOf(snd) }), f * 1000 / 60);
       continue;
     }
     if (hold) later(() => sfx(snd, { ch: chOf(snd), hold: hold / 60 }), f * 1000 / 60);
@@ -1386,13 +1401,19 @@ export async function useItem(u, idx, at) {
 export async function useEffect(u, eff, cells, at, name, script) {
   const isHarm = eff.kind === 13;
   const targets = cells.map(([x, y]) => R.unitAt(x, y)).filter(t => t && (isHarm ? R.foes(u).includes(t) : t.side === u.side));
-  const results = targets.map(t => {
+  const prepare = t => {
     const hp = t.hp, mp = t.mp, r = eff.apply(t);
     if (r && r.dmg === undefined && (t.hp !== hp || t.mp !== mp)) { r.restore = { hp: t.hp, mp: t.mp }; t.hp = hp; t.mp = mp; }   // held back until it lands
     return r && r.dmg !== undefined && R.SPELL_IMMUNE.includes(t.moveType) ? { immune: true } : r;
-  });
+  };
+  const results = eff.afterAnimation ? [] : targets.map(prepare);
+  const ctx = spellCtx(u, at, targets, results, cells);
   ui.toast(u.name + '　·　' + name, 1100);
-  await script(spellCtx(u, at, targets, results, cells));
+  await script(ctx);
+  if (eff.afterAnimation) {
+    results.push(...targets.map(prepare));
+    ctx.hit();
+  }
   cam.release();
   let gained = 0, killedAny = false;
   for (let i = 0; i < targets.length; i++) {
@@ -1401,7 +1422,7 @@ export async function useEffect(u, eff, cells, at, name, script) {
     if (r && r.dmg !== undefined) { if (t.hp <= 0) { t.alive = false; killedAny = true; await killAnim(t); await dropFind(u, t); } }
     else if (r) gained += r.exp || 0;
   }
-  for (let i = 0; i < targets.length; i++) if (results[i] && results[i].levelExp) await gainExp(targets[i], results[i].levelExp);   // 舍利子: its target's own
+  for (let i = 0; i < targets.length; i++) if (results[i]?.levelExp) await gainExp(targets[i], results[i].levelExp, { allowGuest: true });   // 舍利子: its target's own
   if (!targets.length && !opts.arena) await ui.toast('沒有效果', 800);
   // experience [ROM 0x12460]: a damage cast or item by the level difference, as a blow's; any other a flat 10 (a resisted
   // status cast too)
@@ -1446,58 +1467,64 @@ export async function openChest(u, ch, popped) {
   if (it) await ui.say(u.name + '得到了「' + it.name + '」！' + (G.found.includes(ch.item) && !u.items.includes(ch.item) ? '\n（放進了行囊）' : ''), null, 1800);
   if (give) await give();
 }
-export async function playerTurn(u) {
+export async function playerTurn(u, from = null, checkpoint = () => {}) {
   const a = actorOf(u);
   queue.length = 0;                 // drop clicks made while animations were playing
   if (PG.queue.length) push({ k: 'PG' });
+  let home = from;
   for (;;) {
-    const r = R.reach(u), home = { x: u.x, y: u.y, facing: u.facing };
-    cam.release(); cam.focus(a.pos);
-    // (a chest's cell is a cell like any other: moved onto, not opened; a chest opens to an attack, commandMenu [the user's call, 2026-11-22])
-    const moveTiles = [...r.values()].map(c => ({ x: c.x, y: c.y, c: C.move }));
-    const redraw = () => tiles.set([...showDanger(danger), ...moveTiles]);
-    redraw(); ui.hint(u.name + '　·　選擇移動位置（點自己＝原地）' + (opts.free ? '　·　測試：可點任意空格' : '')); ui.card(u); PG.popup = opts.test; if (opts.test) PG.sel = u;
-    cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile);
-    let dest = null;
-    while (!dest) {
-      const ev = await input();
-      if (ev.k === 'PG') { dest = 'PG'; break; }
-      if (ev.k === 'B' && opts.arena) { PG.popup = false; return 'cancel'; }
-      if (ev.k === 'B') { cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile); tiles.setPath(null); cam.focus(a.pos); ui.card(u); continue; }   // cancel: the cursor back on the hero whose turn it is [the user's call]
-      if (ev.k === 'TAB') { danger = !danger; redraw(); continue; }
-      if (ev.k === 'hover' || ev.k === 'DIR') {
-        // @qa battles
-        if (ev.k === 'DIR') { cursorTile = [R.clamp(cursorTile[0] + ev.d[0], 0, R.MAP_W - 1), R.clamp(cursorTile[1] + ev.d[1], 0, R.MAP_H - 1)]; cam.focus(cellAt(...cursorTile)); }
-        tiles.setCursor(...cursorTile);
-        const n = r.get(R.key(...cursorTile));
-        tiles.setPath(n && n.stop ? R.pathTo(r, ...cursorTile) : null);
-        ui.card(R.unitAt(...cursorTile) || u); continue;
+    if (!home) {
+      const r = R.reach(u);
+      home = { x: u.x, y: u.y, facing: u.facing };
+      checkpoint('move');
+      cam.release(); cam.focus(a.pos);
+      // (a chest's cell is a cell like any other: moved onto, not opened; a chest opens to an attack, commandMenu [the user's call, 2026-11-22])
+      const moveTiles = [...r.values()].map(c => ({ x: c.x, y: c.y, c: C.move }));
+      const redraw = () => tiles.set([...showDanger(danger), ...moveTiles]);
+      redraw(); ui.hint(u.name + '　·　選擇移動位置（點自己＝原地）' + (opts.free ? '　·　測試：可點任意空格' : '')); ui.card(u); PG.popup = opts.test; if (opts.test) PG.sel = u;
+      cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile);
+      let dest = null;
+      while (!dest) {
+        const ev = await input();
+        if (ev.k === 'PG') { dest = 'PG'; break; }
+        if (ev.k === 'B' && opts.arena) { PG.popup = false; return 'cancel'; }
+        if (ev.k === 'B') { cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile); tiles.setPath(null); cam.focus(a.pos); ui.card(u); continue; }   // cancel: the cursor back on the hero whose turn it is [the user's call]
+        if (ev.k === 'TAB') { danger = !danger; redraw(); continue; }
+        if (ev.k === 'hover' || ev.k === 'DIR') {
+          // @qa battles
+          if (ev.k === 'DIR') { cursorTile = [R.clamp(cursorTile[0] + ev.d[0], 0, R.MAP_W - 1), R.clamp(cursorTile[1] + ev.d[1], 0, R.MAP_H - 1)]; cam.focus(cellAt(...cursorTile)); }
+          tiles.setCursor(...cursorTile);
+          const n = r.get(R.key(...cursorTile));
+          tiles.setPath(n && n.stop ? R.pathTo(r, ...cursorTile) : null);
+          ui.card(R.unitAt(...cursorTile) || u); continue;
+        }
+        const t = ev.k === 'click' ? ev.t : ev.k === 'A' ? cursorTile : null;
+        if (!t) continue;
+        const n = r.get(R.key(...t));
+        if (n && n.stop) dest = t;
+        else if (opts.arena && R.unitAt(...t) && R.unitAt(...t).side === 'player' && R.unitAt(...t) !== u) { PG.popup = false; return { switch: R.unitAt(...t) }; }   // pick another hero
+        else if (n && !n.stop) ui.toast('這裡已經有人了', 700);
+        else if (opts.free && !R.unitAt(...t) && !R.chestAt(...t)) dest = { free: t };   // test start: any empty cell, out of reach or not
+        else { const o = R.unitAt(...t); if (o) ui.card(o); }
       }
-      const t = ev.k === 'click' ? ev.t : ev.k === 'A' ? cursorTile : null;
-      if (!t) continue;
-      const n = r.get(R.key(...t));
-      if (n && n.stop) dest = t;
-      else if (opts.arena && R.unitAt(...t) && R.unitAt(...t).side === 'player' && R.unitAt(...t) !== u) { PG.popup = false; return { switch: R.unitAt(...t) }; }   // pick another hero
-      else if (n && !n.stop) ui.toast('這裡已經有人了', 700);
-      else if (opts.free && !R.unitAt(...t) && !R.chestAt(...t)) dest = { free: t };   // test start: any empty cell, out of reach or not
-      else { const o = R.unitAt(...t); if (o) ui.card(o); }
+      tiles.set([]); tiles.setPath(null); tiles.setCursor(null); ui.hint(''); PG.popup = false;
+      if (dest === 'PG') { await PG.flush(); if (!u.alive || !G.units.includes(u)) return 'cancel'; if (PG.endPhase) return 'cancel'; home = null; continue; }   // a test-toolbar action
+      if (dest.free) { vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); [u.x, u.y] = dest.free; placeActor(a); vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); cam.focus(a.pos); }
+      else await walkActor(u, R.pathTo(r, ...dest));
+      if (afterMove().over) return;
     }
-    tiles.set([]); tiles.setPath(null); tiles.setCursor(null); ui.hint(''); PG.popup = false;
-    if (dest === 'PG') { await PG.flush(); if (!u.alive || !G.units.includes(u)) return 'cancel'; if (PG.endPhase) return 'cancel'; continue; }   // a test-toolbar action
-    if (dest.free) { vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); [u.x, u.y] = dest.free; placeActor(a); vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); cam.focus(a.pos); }
-    else await walkActor(u, R.pathTo(r, ...dest));
-    if (afterMove().over) return;
+    checkpoint('action', home);
     const done = await commandMenu(u);
     if (done) return 'acted';
     u.x = home.x; u.y = home.y; u.facing = home.facing; placeActor(a);       // cancelled: back to where the turn began
+    home = null;
   }
 }
 const MENU = [{ id: 'attack', ch: '攻', label: '攻擊', at: 0 }, { id: 'magic', ch: '法', label: '法術', at: 3 }, { id: 'item', ch: '物', label: '道具', at: 1 }, { id: 'wait', ch: '待', label: '待機', at: 2 }];   // at: the place round the circle, clockwise from the top (攻 top, 物 right, 待 below, 法 left when 攻 is up)
 export let menuAnchor = null;
 export async function commandMenu(u) {
   const a = actorOf(u);
-  // what an attack on a cell in reach strikes (rules.js strikeTarget): an enemy on it first, else a chest (a hero's: one
-  // with a hero standing on it is opened, not him [the user's call, 2026-11-22])   // a hero can break open a chest in his attack's reach (next to him; a bow's diagonals and two cells off: the user's call), a hidden one only this way
+  // The attack list includes unopened chests, and the attack strikes any occupant on the chosen chest cell.
   const foeCells = () => R.cellsInShape(u.x, u.y, u.rangeShape).filter(([x, y]) => { const t = R.unitAt(x, y); return opts.arena ? !t || R.foes(u).includes(t) : !!R.strikeTarget(u, x, y); });   // the arena: empty tiles too
   const okMap = { attack: foeCells().length > 0, magic: u.spells.length > 0 && !u.status.seal, item: u.items.length > 0, wait: true };
   let sel = okMap.attack ? 0 : 3, top = sel;   // top: turned to the top by the keys (the chosen one); the mouse points without turning it
@@ -1678,17 +1705,37 @@ async function zoneStrike(u, plan) {
   u.mp = Math.max(0, u.mp - plan.sp.mp);
   const t0 = gameT; await useEffect(u, { kind: 13, apply: () => ({ dmg: plan.dmg }) }, plan.cells, plan.at, plan.sp.name, async c => { timeSpell(c, plan.sp.id, t0); c.onHit = () => spellSounds(plan.sp.id); await playSpell(plan.sp.id, c, 13); if (c.onHit) c.onHit(); });
 }
-export async function runBattle() {
+// A record resumes at a decision or the start of the current turn/round. Animation promises
+// and effects belong to that action and are replayed from its last consistent state.
+let lastBattleRecord = null;
+export const battleRecord = () => lastBattleRecord;
+export function markBattle(order = null, index = 0, phase = 'turn', home = null) {
+  lastBattleRecord = {
+    board: R.snapshotBattle(),
+    order: order && order.slice(index).map(u => G.units.indexOf(u)).filter(i => i >= 0),
+    phase, home, round: G.round,
+  };
+}
+export async function runBattle(resume = null) {
   while (!G.over) {
-    const ev = R.startRound();
-    if (FX.roundStart) await FX.roundStart(E, ev);
-    if (G.over) break;
-    hudRound();
-    const order = R.turnOrder();
-    for (const v of G.units) v.done = false;
-    PG.endPhase = false;
+    const continuing = resume?.order ? resume : null;
+    resume = null;
+    let order;
+    if (continuing) {
+      order = continuing.order.map(i => G.units[i]);
+    } else {
+      if (!opts.arena) markBattle();
+      const ev = R.startRound();
+      if (FX.roundStart) await FX.roundStart(E, ev);
+      if (G.over) break;
+      hudRound();
+      order = R.turnOrder();
+      for (const v of G.units) v.done = false;
+      PG.endPhase = false;
+    }
     for (let oi = 0; oi < order.length; oi++) {
-      const u = order[oi];
+      const u = order[oi], phase = oi === 0 ? continuing?.phase : null;
+      const checkpoint = (decision, home) => { if (!opts.arena) markBattle(order, oi, decision, home); };
       if (opts.test) {   // the test toolbar: its actions, our turns ended for the round, the enemies' turns off
         await PG.flush(); const res = after(); if (res.over) break;
         if (!G.units.includes(u) || (PG.endPhase && u.side === 'player') || (!PG.enemiesAct && u.side === 'enemy')) { u.done = true; continue; }
@@ -1696,19 +1743,23 @@ export async function runBattle() {
       if (!u.alive || G.over) continue;
       ui.order(order.slice(oi).filter(v => v.alive && !v.away), u);   // (away: a phantom, AI 0x83)
       G.active = u;
-      const step = R.roomExit();   // a battle in rooms: a hero on an exit takes the party on (or back), and the round starts over
-      if (step) { G.active = null; await enterRoom(G.room + step, step < 0); break; }
-      const lines = R.beforeTurn(u);   // the battle's turn hook: scripted lines (and wake-ups) before this unit moves
-      if (G.joined && G.joined.length) await joinHeroes(G.joined.splice(0));   // units the hook brought in (battle 4's 楊戩, battle 7's reinforcements)
-      if (lines) { for (const l of lines) { if (l.fx) { if (FX[l.fx]) await FX[l.fx](E, l); } else await speak(l.text, l.who, l); }  if (!u.alive || G.over) { G.active = null; continue; } }   // (l.fx: a beat of the battle's own between the lines, battle 27's)
-      const opened = lines && R.roomExit();   // a way on the hook opened under a hero (battle 27's gates, 0x0FA9C6: it takes the party on at once)
-      if (opened) { G.active = null; await enterRoom(G.room + opened, opened < 0); break; }
-      if (R.skipsTurn(u)) { G.active = null; u.done = true; continue; }   // the hook ended the heroes' round (battle 14's lair)
-      if (!R.wakes(u)) { G.active = null; u.done = true; continue; }   // a dormant enemy that does not wake has nothing more this turn [ROM 0x1EA0C]
-      const st = R.turnStart(u); await turnStartFx(u, st);   // what it holds, then its statuses [ROM 0x1E8E6, 0x1E8EC]
-      if (!u.alive) { G.active = null; u.done = true; const res = after(); if (res.over) break; continue; }   // poisoned to death
-      if (st.asleep) { G.active = null; u.done = true; continue; }   // asleep: the turn passes [ROM 0x1E93A]
-      if (u.side === 'player' && !opts.auto && !u.guest) await playerTurn(u); else await aiTurn(u);   // a guest (文王) moves by his AI
+      if (phase !== 'move' && phase !== 'action') {
+        checkpoint('turn');
+        const step = R.roomExit();   // a hero on an exit takes the party on (or back), and the round starts over
+        if (step) { G.active = null; await enterRoom(G.room + step, step < 0); break; }
+        const lines = R.beforeTurn(u);
+        if (G.joined && G.joined.length) await joinHeroes(G.joined.splice(0));
+        if (lines) { for (const l of lines) { if (l.fx) { if (FX[l.fx]) await FX[l.fx](E, l); } else await speak(l.text, l.who, l); }  if (!u.alive || G.over) { G.active = null; continue; } }
+        const opened = lines && R.roomExit();   // a way on the hook opened under a hero (battle 27's gates)
+        if (opened) { G.active = null; await enterRoom(G.room + opened, opened < 0); break; }
+        if (R.skipsTurn(u) || !R.wakes(u)) { G.active = null; u.done = true; continue; }
+        const st = R.turnStart(u); await turnStartFx(u, st);   // what it holds, then its statuses
+        if (!u.alive) { G.active = null; u.done = true; const res = after(); if (res.over) break; continue; }
+        if (st.asleep) { G.active = null; u.done = true; continue; }
+      }
+      if (u.side === 'player' && !opts.auto && !u.guest) {
+        await playerTurn(u, phase === 'action' ? continuing.home : null, checkpoint);
+      } else await aiTurn(u);
       G.active = null; u.done = true; ui.card(null);
       const res = after();
       if (res.trig && FX.trigger) await FX.trigger(E);
@@ -1717,7 +1768,7 @@ export async function runBattle() {
     if (G.round > 40) G.over = { win: false, why: '時間耗盡' };
   }
   if (G.over && G.over.win && (G.over.lines || G.over.rout || G.over.after)) await winBeats(G.over);
-  cam.user.yaw = 0; if (!cam.inShot) cam.goal.yaw = 0;   // the player's turn (Q / E) ends with the battle: the story's shots are made from yaw 0
+  cam.user.yaw = 0; if (!cam.inShot) cam.goal.yaw = 0;   // the player's turn ends with the battle
   return G.over;
 }
 // a battle line: the camera on its speaker (R.speakerOf: the unit the line names, else whoever stands there by that
@@ -1926,6 +1977,14 @@ export function stage(chosen) {
   if (FX.stage) FX.stage(E);
   warmUp();   // (the units' sprites, and what the battle's own staging added)
 }
+export function resumeStage(record) {
+  cam.user.yaw = record.yaw || 0;
+  FX.restore ? FX.restore(E) : FX.stage?.(E);
+  ui.clearUnits(); syncActors();
+  for (const a of actors.values()) { placeActor(a); a.dissolve = a.u.alive ? 0 : 1; }
+  measureLight();
+  warmUp();
+}
 // the test tools fill these in (src/testkit.js); toolbar actions queue up and run at safe points in a turn
 export const PG = { queue: [], popup: false, endPhase: false, enemiesAct: true, sel: null, flush: async () => {}, frame: null };
 
@@ -1940,17 +1999,17 @@ export function boot() {
   requestAnimationFrame(frame);
 }
 // build the world for the loaded battle (R.loadBattle first) and load its sprites; again for every new battle
-export async function loadWorld(fx, progress) {
+export async function loadWorld(fx, progress, restoring = false) {
   ready = false; FX = fx || {};
   for (const a of actors.values()) a.dispose(world.scene);
-  actors.clear(); ui.clearUnits(); G.units = []; G.active = null;
+  actors.clear(); ui.clearUnits(); if (!restoring) G.units = []; G.active = null;
   world.reset();
-  setLook(FX.look || { mapSD: 'assets/battles/' + String(D.n).padStart(2, '0') + '/map.png' });
+  setLook(FX.look || { mapSD: roomArt(restoring && D.rooms ? G.room : 0) });
   await world.build(p => progress && progress(p * 0.8));
   resize();
   vfx = new VFX(world); tiles = new Tiles(world.scene); activeMark = new ActiveMark(world.scene); targetMark = new TargetMark(world.scene);
   const names = new Set([...D.party, ...[D.enemies, ...(D.rooms || []).map(r => r.enemies)].flat().flatMap(e => e.summon ? [e, e.summon] : [e])].map(u => u.sprite).concat(FX.sprites || [])
-    .concat(opts.test ? globalThis.COMMON.heroes.map(h => spriteKey(h.gfx)) : []));   // the test tools can bring in any hero
+    .concat(G.units.map(u => u.sprite), opts.test ? globalThis.COMMON.heroes.map(h => spriteKey(h.gfx)) : []));   // include restored reinforcements and reskins
   await bank.load([...names]);
   progress && progress(1);
   if (!(FX.look && FX.look.set)) measureLight();   // a remade set measures once it is dressed (main.js openBattle)

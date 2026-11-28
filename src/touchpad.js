@@ -6,11 +6,15 @@
 // answers the keyboard (no screen has touch code of its own). The D-pad is one pad, read by the angle from its centre:
 // a thumb slides from one direction to the next; a held direction repeats as a held key does (after 0.35 s, every 0.11 s).
 // A tap on the game itself is a click, as before. Android's back button is 取消 (window.__back, MainActivity.java).
-import { KEYS, tapOr } from './keys.js';
+import { KEYS, tapOr, menuLayer } from './keys.js';
 import { touchCheat } from './cheat.js';
+import { mountPadLayout } from './padlayout.js';
 
 const ANDROID = document.querySelector('meta[name="fengshen-platform"]')?.content === 'android';
-const SHOW = /[#&]touch\b/.test(location.hash) || (matchMedia('(pointer: coarse)').matches && (ANDROID || !/[#&]qa\b/.test(location.hash)));
+const SHOW = ANDROID || /[#&]touch\b/.test(location.hash) || (matchMedia('(pointer: coarse)').matches && !/[#&]qa\b/.test(location.hash));
+let layout = null;
+export const supportsPadEditor = () => ANDROID;
+export const editTouchpad = () => layout?.edit();
 const KEY_OF = code => code.startsWith('Key') ? code.slice(3).toLowerCase() : code === 'Space' ? ' ' : code;
 export function press(action, type = 'keydown', repeat = false) {
   const code = KEYS[action][0];
@@ -21,14 +25,22 @@ window.__back = () => pressed('cancel');
 
 const HOLD = 350, EVERY = 110;
 function dpad(el, onTap) {
-  let id = null, dir = null, tm = null;
+  let id = null, dir = null, tm = null, layer;
+  const sameLayer = () => {
+    if (layer === menuLayer()) return true;
+    layer = undefined;
+    set(null);
+    return false;
+  };
   const set = d => {
     if (d === dir) return;
     if (dir) { press(dir, 'keyup'); el.classList.remove('on-' + dir); }
     clearTimeout(tm); clearInterval(tm); dir = d;
     if (!d) return;
     el.classList.add('on-' + d); press(d);
-    tm = setTimeout(() => { tm = setInterval(() => press(d, 'keydown', true), EVERY); }, HOLD);
+    tm = setTimeout(() => {
+      if (sameLayer()) tm = setInterval(() => { if (sameLayer()) press(d, 'keydown', true); }, EVERY);
+    }, HOLD);
   };
   const read = e => {
     const r = el.getBoundingClientRect(), x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
@@ -37,12 +49,12 @@ function dpad(el, onTap) {
   };
   el.addEventListener('pointerdown', e => {
     e.preventDefault(); if (id != null) return;
-    id = e.pointerId; el.setPointerCapture(id);
+    id = e.pointerId; layer = menuLayer(); el.setPointerCapture(id);
     const direction = read(e);
     onTap?.(direction);
     set(direction);
   });
-  el.addEventListener('pointermove', e => { if (e.pointerId === id) set(read(e)); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === id && sameLayer()) set(read(e)); });
   const end = e => { if (e.pointerId !== id) return; id = null; set(null); };
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, end);
 }
@@ -66,9 +78,9 @@ export function mountTouchpad({ fieldTaps = false } = {}) {
   for (const el of document.querySelectorAll('.t-press')) el.textContent = tapOr(el.textContent);   // (the title's prompt: 點擊開始)
   const pad = document.createElement('div'); pad.id = 'touchpad';
   pad.innerHTML = `<div class="tp-left"><div class="tp-dpad" data-act="dpad"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div></div>
-    <div class="tp-right"><div class="tp-small"><b data-act="menu" class="tp-menu">選單</b><b data-act="fast" data-held="1">加速</b><b data-act="skip">跳過</b></div>
-      <div class="tp-small tp-battle"><b data-act="turnLeft">⟲</b><b data-act="danger">範圍</b><b data-act="turnRight">⟳</b></div>
-      <b class="tp-big tp-ok" data-act="ok">確定</b><b class="tp-big tp-cancel" data-act="cancel">取消</b></div>
+    <div class="tp-right"><div class="tp-utility"><div class="tp-small"><b data-act="menu" class="tp-menu">選單</b><b data-act="fast" data-held="1">加速</b><b data-act="skip">跳過</b></div>
+      <div class="tp-small tp-battle"><b data-act="turnLeft">⟲</b><b data-act="danger">範圍</b><b data-act="turnRight">⟳</b></div></div>
+      <div class="tp-actions"><b class="tp-big tp-ok" data-act="ok">確定</b><b class="tp-big tp-cancel" data-act="cancel">取消</b></div></div>
     <div class="tp-top"><b class="tp-toggle"></b><b data-act="menu" class="tp-gm">選單</b></div>`;
   document.body.appendChild(pad);
   const onTap = ANDROID ? touchCheat() : null;
@@ -76,14 +88,24 @@ export function mountTouchpad({ fieldTaps = false } = {}) {
   // the D-pad's right edge (CSS px), for the dialogue box to start past it (style.css html.touch #dialog): the D-pad, 20% larger,
   // lay over a line's first words [the user's call, 2026-11-22]. Again as the window or the pad's size changes
   // (and --padR, how far in from the right its buttons' area reaches: the title's boxes keep between the two)
-  const edge = () => { const r = pad.querySelector('.tp-dpad').getBoundingClientRect(), q = pad.querySelector('.tp-right').getBoundingClientRect(); if (r.width) document.documentElement.style.setProperty('--padL', Math.ceil(r.right) + 'px'); if (q.width) document.documentElement.style.setProperty('--padR', Math.ceil(innerWidth - q.left) + 'px'); };
+  const edge = () => {
+    const root = document.documentElement;
+    if (layout?.editing) return;
+    const r = pad.querySelector('.tp-dpad').getBoundingClientRect(), q = pad.querySelector('.tp-right').getBoundingClientRect();
+    const [left, right] = layout?.bounds() || [r.width ? r.right : 0, q.width ? innerWidth - q.left : 0];
+    const l = Math.ceil(left) + 'px', h = Math.ceil(right) + 'px';
+    if (root.style.getPropertyValue('--padL') === l && root.style.getPropertyValue('--padR') === h) return;
+    root.style.setProperty('--padL', l);
+    root.style.setProperty('--padR', h);
+    window.dispatchEvent(new Event('padlayoutchange'));
+  };
+  if (ANDROID) layout = mountPadLayout(pad, edge);
   edge(); addEventListener('resize', edge); for (const e of pad.querySelectorAll('.tp-dpad, .tp-right')) new ResizeObserver(edge).observe(e);
   for (const b of pad.querySelectorAll('b[data-act]')) button(b, b.dataset.act, !!b.dataset.held, onTap);
   // the button at the top left: hides the pad, and shows it again [the user's call, 2026-11-23: "on the top left, add a
   // button that can be tabbed to show/display virtual controller", for the Android consoles with buttons of their own].
-  // Hidden, the game still takes no tap (the console's buttons play it: its keys, its controller, src/gamepad.js, Y for
-  // 選單; the user's call: "even with pad hidden, taps should still not selecting cells"), 選單 stands beside the button
-  // (the pad's went with it; not on the title, which has none), and the dialogue box goes back to the middle. The choice is kept for the next time (this browser's own: localStorage). tools/qa/padtoggle.js
+  // Hidden, 選單 stands beside the toggle outside the title, the dialogue box is centered, and field taps stay blocked.
+  // The choice is kept in localStorage. See tools/qa/padtoggle.js.
   const tog = pad.querySelector('.tp-toggle');
   let off = false; try { off = localStorage.getItem('padOff') === '1'; } catch (e) { /* (storage blocked: shown) */ }
   const setOff = v => {
@@ -95,21 +117,22 @@ export function mountTouchpad({ fieldTaps = false } = {}) {
   tog.addEventListener('pointerdown', e => { e.preventDefault(); onTap?.('toggle'); tog.classList.add('on'); setOff(!off); });
   for (const t of ['pointerup', 'pointercancel']) tog.addEventListener(t, () => tog.classList.remove('on'));
   pad.addEventListener('contextmenu', e => e.preventDefault());
-  // While the pad shows, the game takes no tap: every action is the pad's, 選單 and what it holds too (its D-pad and 確定);
-  // the ROM picker and Android test tools have their own touch targets [the user's calls, 2026-11-21: in a battle, the camp, anywhere; a tap on the
-  // field had moved the cursor, a thumb on the pad too; 2026-11-22: 選單 the pad's alone, a tap on its rows or its dim had
-  // moved the hero's target cursor]. Where the pad is hidden (the controls page, the brief, the end) a tap goes on as
-  // before: there is nothing else to press with. (Capturing at the window, before any screen's own.)
+  // Allow taps on specific UI targets before events can reach the field. Android allows direct 選單 taps when the
+  // player hides the pad. Screens that hide the entire touchpad element handle their own touches.
   const OPEN = '#touchpad, #ld';
   const TOOLS = 'body.tools :is(#pg, .pg-fly, #pg-pop)';
-  const BLOCKED = '#hud.hidden, #dialog:not(.hidden), #gmenu.open';
+  const BLOCKED = '#hud.hidden, #dialog:not(.hidden)';
   const guard = e => {
-    if (!e.isTrusted || getComputedStyle(pad).display === 'none') return;   // (only a real touch: 確定 presses a page's button with a click of its own, src/keynav.js; the pad hidden by its button still takes every tap)
+    if (!e.isTrusted || getComputedStyle(pad).display === 'none') return;
     const t = e.target;
-    if (t?.closest?.(OPEN)) return;
+    if (t?.closest?.(OPEN + ', #controls:is(.quick-records, .pad-editor) .panel')) return;
+    const menuTargets = off
+      ? '#gmenu.open .gm-panel, #controls:not(.hidden).title-confirm .panel'
+      : '#gmenu.open :is(.gm-pad, .gm-quick-save, .gm-quick-load)';
+    if (ANDROID && t?.closest?.(menuTargets)) return;
     // Android's arena and free placement use the canvas. The test toolbar has its own touch targets.
     const move = e.type.endsWith('move');
-    if (ANDROID && ((fieldTaps && t?.id === 'gl') || (!move && t?.closest?.(TOOLS))) && !document.querySelector(BLOCKED)) return;
+    if (ANDROID && ((fieldTaps && t?.id === 'gl') || (!move && t?.closest?.(TOOLS))) && !menuLayer() && !document.querySelector(BLOCKED)) return;
     e.stopImmediatePropagation(); if (e.cancelable && !move) e.preventDefault();
   };
   for (const t of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'touchstart', 'touchend', 'touchmove', 'contextmenu']) window.addEventListener(t, guard, { capture: true, passive: false });

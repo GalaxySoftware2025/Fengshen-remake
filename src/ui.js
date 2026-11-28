@@ -1,5 +1,5 @@
 // DOM interface layered over the 3D view.
-import { D } from './rules.js';
+import { D, statOf } from './rules.js';
 import { sfx, SFX } from './audio.js';
 import { toUI } from './uiscale.js';
 import { tapOr } from './keys.js';
@@ -7,6 +7,12 @@ import { tapOr } from './keys.js';
 const $ = id => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+function statValue(base, effective) {
+  const change = effective - base;
+  if (!change) return base;
+  const up = change > 0;
+  return `${base} <span class="${up ? 'stat-up' : 'stat-down'}">${up ? '+' : '-'} ${Math.abs(change)}</span>`;
+}
 
 export class UI {
   constructor(bank) {
@@ -38,7 +44,8 @@ export class UI {
   card(u) {
     const c = $('card');
     if (!u) { c.classList.add('hidden'); this.cardKey = null; return; }
-    const key = [u.name, u.x, u.y, u.hp, u.mp, u.lv, u.exp, u.atk, u.df, u.spd, u.move, JSON.stringify(u.status), u.side === 'player' ? (u.items || []).join('.') : ''].join();
+    const atk = statOf(u, 'atk'), df = statOf(u, 'df'), spd = statOf(u, 'spd');
+    const key = [u.name, u.x, u.y, u.hp, u.mp, u.lv, u.exp, u.atk, atk, u.df, df, u.spd, spd, u.move, JSON.stringify(u.status), u.side === 'player' ? (u.items || []).join('.') : ''].join();
     if (key === this.cardKey && this.cardUnit === u) return;      // unchanged: skip the DOM rebuild
     this.cardKey = key; this.cardUnit = u;
     c.classList.remove('hidden'); c.classList.toggle('enemy', u.side !== 'player');
@@ -46,10 +53,11 @@ export class UI {
     c.innerHTML = `<div><span class="nm">${u.name}</span><span class="cl">${u.cls || ''}${u.elem ? '・' + u.elem : ''}　Lv ${u.lv}</span></div>
       <div class="bars"><div class="row"><span>生命</span><b>${u.hp} / ${u.mhp}</b></div><div class="bar hp"><i style="width:${u.hp / u.mhp * 100}%"></i></div>
       ${u.mmp ? `<div class="row"><span>法力</span><b>${u.mp} / ${u.mmp}</b></div><div class="bar mp"><i style="width:${u.mp / u.mmp * 100}%"></i></div>` : ''}</div>
-      <div class="st"><span>攻 <b>${u.atk}</b></span><span>防 <b>${u.df}</b></span><span>速 <b>${u.spd}</b></span><span>移 <b>${u.move}</b></span>${u.side === 'player' ? `<span>經驗 <b>${u.exp}</b></span>` : ''}${st ? `<span style="color:#8a1a6a">${st}</span>` : ''}</div>
-      ${u.side === 'player' && (u.items || []).length ? `<div class="its">${u.items.map(i => `<img src="assets/items/hd/${String(i).padStart(2, '0')}.png" alt="" title="${D.items[i].name}">`).join('')}</div>` : ''}`;   // what a hero carries, its icons [the user's call, 2026-11-22]; an enemy's drops stay unknown
+      <div class="st"><span>攻 <b class="stat-value">${statValue(u.atk, atk)}</b></span><span>防 <b class="stat-value">${statValue(u.df, df)}</b></span><span>速 <b class="stat-value">${statValue(u.spd, spd)}</b></span><span>移 <b>${u.move}</b></span>${u.side === 'player' ? `<span>經驗 <b>${u.exp}</b></span>` : ''}${st ? `<span style="color:#8a1a6a">${st}</span>` : ''}</div>
+      ${u.side === 'player' && (u.items || []).length ? `<div class="its">${u.items.map(i => `<img src="assets/items/hd/${String(i).padStart(2, '0')}.png" alt="" title="${D.items[i].name}　${itemDesc(i)}">`).join('')}</div>` : ''}`;   // what a hero carries, its icons [the user's call, 2026-11-22]; an enemy's drops stay unknown
     c.prepend(this.bank.portrait(u.sprite, 3));
   }
+  refreshCard(u) { if (this.cardUnit === u && this.cardKey != null) this.card(u); }
   hint(t) { $('hint').textContent = t || ''; }
   // ---------- action menu (diamond buttons around the unit), turning as the item / spell ring does [the user's call]: each
   // command keeps its place round the circle (o.at: clockwise from the top), the circle turned to bring `top` up (the
@@ -112,7 +120,7 @@ export class UI {
     R._sel = sel;
     [...R.querySelectorAll('.rb')].forEach((b, i) => b.classList.toggle('sel', i === sel));
     const r = rows[sel];
-    H.innerHTML = r ? `<img src="${r.icon}" alt=""><b>${r.label}</b><span>${r.right || r.desc || ''}</span>` : '';
+    H.innerHTML = r ? `<img src="${r.icon}" alt=""><div class="ring-info"><div><b>${r.label}</b>${r.right ? `<span>${r.right}</span>` : ''}</div>${r.desc ? `<span class="ring-desc">${r.desc}</span>` : ''}</div>` : '';
   }
   forecast(a, d, f) {
     const F = $('forecast');
@@ -174,10 +182,32 @@ export class UI {
   }
 }
 export const spellDesc = sp => {
-  const kind = sp.kind === 12 ? '輔助' : '攻擊';
-  return `${kind}法術　威力 ${sp.pow || '—'}　消耗 ${sp.mp}　${sp.area ? '範圍 ' + sp.area : '單體'}`;
+  const target = sp.area ? '範圍內' : '一名';
+  if (sp.id >= 46 && sp.id <= 49) {
+    const up = sp.id <= 47;
+    return `使${target}${up ? '友軍' : '敵軍'}的攻擊與防禦各${up ? '提高' : '降低'} ${sp.pow & 255}，持續 ${sp.pow >> 8} 回合。`;
+  }
+  switch (sp.id) {
+    case 43: return '復活一名倒下的友軍。';
+    case 44: return '解除一名友軍的中毒狀態。';
+    case 45: return '解除友軍的麻痺狀態。';
+    case 50: return `有機率使一名敵軍封法 ${Math.max(0, sp.pow - 1)} 回合，無法施法。`;
+    case 51: return `有機率使一名敵軍睡眠 ${Math.max(0, sp.pow - 1)} 回合，無法行動且受到攻擊時會醒來。`;
+    default: return sp.kind === 12 ? `回復${target}友軍 ${sp.pow} 點生命。` : '';
+  }
 };
-export const itemDesc = i => D.itemDesc[i] || '';
+const EQUIP_STAT = { 2: '攻擊', 3: '防禦', 4: '速度', 6: '最大生命', 7: '最大法力' };
+export function itemDesc(id, data = D) {
+  const item = data.items?.[id], original = data.itemDesc?.[id] || '';
+  if (!item?.equip) return original;
+  const restriction = item.kind >= 14 && item.kind <= 18 && original ? original + '。' : '';
+  if (id === 24) return '移動未達 7 格時，裝備後增加 1 格。';
+  if (id === 28) return '免疫睡眠法術與武器附加的睡眠、中毒效果。';
+  if (item.stat === 12 || item.stat === 13)
+    return `${restriction}每回合開始時回復 ${item.pow} 點${item.stat === 12 ? '生命' : '法力'}。`;
+  const stat = EQUIP_STAT[item.stat];
+  return stat ? `${restriction}裝備後${stat}增加 ${item.pow} 點。` : original;
+}
 
 // the title's petals [ROM title, tools/rom/title.py]: a chain of 12 pink petals, 16 px apart on the original's 256 px
 // screen, drifting down and to the right at 1 px a frame each way, fluttering; another chain follows once one has

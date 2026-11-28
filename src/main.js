@@ -11,7 +11,7 @@ import { mountSpeed } from './speed.js';
 import { mountFontSize } from './fontsize.js';
 import { mountQuality } from './quality.js';
 import './uiscale.js';   // (the overlay's size follows the window's: --ui, at once and on every resize)
-import { mountMenu, showControls } from './gamemenu.js';
+import { mountMenu, showControls, showQuickRecords } from './gamemenu.js';
 import { defaultParty, autoPick } from './party.js';
 import { rulesOf, fxOf } from './battles/index.js';
 import { campScene, slotList } from './camp.js';
@@ -39,6 +39,36 @@ opts.campaign = !direct;   // battle FX: the campaign plays the scene's pre- and
 let FX = {}, loaded = 0, dirty = false;   // the battle whose world is built; dirty once a battle has been played on it
 let told = false;   // direct: the scene before the battle has just played (its lines are not repeated over the map)
 let thru = false;   // the test page's battle goes on into the story after a win, as the campaign does (single())
+let recordSource = null;
+const quickNotice = text => E.ui.toast(text, 1200);
+function quickState() {
+  const record = recordSource?.();
+  return record ? JSON.parse(JSON.stringify(record)) : null;
+}
+function readQuickFromURL() {
+  const slot = location.hash.match(/[#&]quick=([1-4])(?:&|$)/)?.[1];
+  if (!slot) return null;
+  const record = Save.read('quick-' + slot);
+  const url = new URL(location.href);
+  url.hash = url.hash.replace(/([#&])quick=[1-4](?:&|$)/, '$1').replace(/[&#]$/, '');
+  history.replaceState(history.state, '', url);
+  return record?.state && ['battle', 'camp', 'scene'].includes(record.kind) ? record : null;
+}
+function loadQuick(slot) {
+  if (!Save.read(slot)) return quickNotice('此記錄已不存在');
+  const url = new URL(location.href);
+  const qa = /[#&]qa\b/.test(url.hash) ? '&qa' : '';
+  const touch = /[#&]touch\b/.test(url.hash) ? '&touch' : '';
+  url.hash = 'quick=' + slot.slice(-1) + qa + touch;
+  history.replaceState(history.state, '', url);
+  location.reload();
+}
+function campRecord(state) {
+  return { kind: 'camp', place: D.name + '・出陣準備', state, direct: directOptions() };
+}
+function directOptions() {
+  return direct ? { go: opts.go, auto: opts.auto, test: opts.test, free: opts.free, thru } : null;
+}
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('cannot load ' + src)); document.head.appendChild(s); });
 }
@@ -47,14 +77,15 @@ async function battleData(n) {
   return globalThis.BATTLES[n];
 }
 // load battle n's rules and data with this party, and build its world
-async function openBattle(n, party) {
+async function openBattle(n, party, record) {
   const B = opts.arena ? Arena.record(await battleData(Arena.FOES_FROM)) : await battleData(n);   // the 演武場: its own record and set
   FX = opts.arena ? { look: Arena.look } : await fxOf(n);
   R.loadBattle(B, party || defaultParty(globalThis.COMMON, B), opts.arena ? null : await rulesOf(n), opts.arena ? arena : null);
+  if (record) R.restoreBattle(record.board);
   setScreen('loading'); const fill = $('l-fill'); fill.style.width = '0%';
   const key = opts.arena ? 'arena' : 'battle:' + n;
   if (FX.look && FX.look.set) await Tex.prepaint(Tex.planOf(key));   // (its shared textures painted side by side off the main thread: src/kit/tex.js)
-  await E.loadWorld(FX, p => { fill.style.width = (p * 100) + '%'; });
+  await E.loadWorld(FX, p => { fill.style.width = (p * 100) + '%'; }, !!record);
   if (FX.look && FX.look.set) { await dress(E, FX.look.set); E.measureLight(); Tex.learn(key); }   // a battle on a remade set (src/remake): its pieces, particles and lights
   fillScreens(); loaded = n; dirty = false; window.__remake.world = 'battle:' + n;
 }
@@ -110,17 +141,25 @@ async function endScene(res) {
   await clickOnce($('end'));
 }
 // stage the chosen units and play the battle to its end
-async function fight(chosen) {
+async function fight(chosen, state, resume) {
   if (!direct) await Scene.darken();   // from the camp: the cut to the deploy view happens in the dark
   orbit(false);
-  E.stage(chosen); setScreen(null); if (D.music != null) Audio.music(D.music, 0.6, true);   // the battle's song (header word +20), from the top as the fighting starts (the camp has been playing it)
+  if (resume) E.resumeStage(resume); else E.stage(chosen);
+  setScreen(null); if (D.music != null) Audio.music(D.music, 0.6, true);   // the battle's song (header word +20), from the top as the fighting starts (the camp has been playing it)
   for (const a of E.actors.values()) E.placeActor(a);
-  E.cam.release(tileCenter(...D.deploy[0])); E.cam.snap();
+  const lead = R.players()[0];
+  E.cam.release(lead && resume ? tileCenter(lead.x, lead.y) : tileCenter(...D.deploy[0])); E.cam.snap();
+  if (!resume) E.markBattle();
+  recordSource = () => {
+    const battle = { ...(E.battleRecord() || resume), yaw: E.cam.user.yaw };
+    return { kind: 'battle', place: D.name + '・第 ' + battle.round + ' 回合', state: state || K.testGame(D.party, D.n), battle, direct: directOptions() };
+  };
   if (!direct) Scene.clearFade();
-  if (!opts.auto && !opts.go) await intro();
+  if (!resume && !opts.auto && !opts.go) await intro();
   if (opts.test) pgSetup();   // test/index.html: the test toolbar over the real battle
   E.hudRound();
-  const res = await E.runBattle();
+  const res = await E.runBattle(resume);
+  recordSource = null;
   dirty = true;
   await endScene(res);
   return res;
@@ -185,9 +224,9 @@ async function titleMenu() {
   window.__remake.world = 'title'; setScreen(null); E.ui.show('hud', false); await controlsPage();   // a first visit: the keys first, over the flight (the title's logo unrolls after)
   setScreen('title'); Audio.music(0x16);   // the title's song (0x3644)
   const t = $('title'); t.classList.add('menu'); $('t-menu').classList.remove('hidden', 'seen');   // (seen: shown again with no fade-in, once a box has been over it)
-  $('t-cont').disabled = !Save.any();
+  $('t-cont').disabled = !Save.any() && !Save.quickAny();
   // the version at the foot, from update-log.md's top heading; 更新日誌 opens the file (src/updatelog.js; none without it)
-  Log.readLog().then(md => { const v = Log.versionOf(md); document.querySelector('#title .t-foot').textContent = v ? '遊戲版本 ' + v : ''; $('t-log').classList.toggle('hidden', !md); });
+  Log.readLog().then(md => { const v = Log.versionOf(md); $('t-version').textContent = v ? '遊戲版本：' + v : ''; $('t-log').classList.toggle('hidden', !md); });
   // the sword points at one line: the mouse moves it, and so do up and down (keys.js); confirm picks the line it points at
   const btns = [$('t-new'), $('t-cont'), $('t-log')], point = b => { if (b.disabled) return; for (const x of btns) x.classList.toggle('on', x === b); };
   point(btns[0]); for (const b of btns) b.onmouseenter = () => point(b);
@@ -207,7 +246,11 @@ async function titleMenu() {
     const box = $('t-load'); box.classList.remove('hidden'); $('t-menu').classList.add('hidden', 'seen'); t.classList.add('picking');
     const nav = keynav(box, { items: '.sl:not(.head):not(.empty), button', start: () => box.querySelector('.sl:not(.head):not(.empty)') || box.querySelector('button'), prefer: '.lask button.on',
       back: () => { const no = box.querySelector('.lask button.on'); if (no) return no.click(); const ret = [...box.querySelectorAll('.bar button')].find(b => /返回/.test(b.textContent)); if (ret) ret.click(); } });   // the keyboard (keynav.js): a load asks first, 否 framed (O answers it)
-    const s = await slotList(E, box, 'load'); nav.stop();
+    const s = await slotList(E, box, 'load', null, async () => {
+      const slot = await showQuickRecords('load');
+      if (slot) loadQuick(slot);
+    });
+    nav.stop();
     box.classList.add('hidden'); $('t-menu').classList.remove('hidden'); t.classList.remove('picking');
     if (s) { t.classList.remove('menu'); $('t-menu').classList.add('hidden'); await Scene.darken(); titlePan(false); return s; }
   }
@@ -234,11 +277,12 @@ async function notes(t) {
 }
 // the story and the battles in the original's order: scene intro → (camp → battle → scene outro) → next scene …
 // state0: the test page's state after a won battle (single()); a test state (state.test) never writes the auto-save
-async function campaign(state0) {
+async function campaign(state0, resume = null) {
   Object.assign(window.__remake, { endScene });   // (QA: the campaign's end of a battle)
   let state = state0 || start();
   if (!state) state = await titleMenu();
   for (;;) {
+    recordSource = null;
     window.__remake.state = state;
     if (state.scene === 'end') { await Scene.darken(); state = await titleMenu(); continue; }   // the ending comes with Phase 5
     if (!state.camp) {
@@ -249,26 +293,42 @@ async function campaign(state0) {
       if (state.part === 'intro' && Scene.seekPast(S)) state.part = 'outro';   // #scene=N&at=F past its battle (QA shots of the outro)
       if (state.part === 'intro' && S.chapter) state.chapter = S.chapter;   // (no 第X章 card at a new chapter: the original has none [the user's call])
       // @qa scene:42 scene:54 job:flow
-      const r = await Scene.play(E, tag, state.part, { join: cid => K.join(state, cid), summon: spell => K.summon(state, spell), gifts: K.GIFTS[tag], gift: g => K.gift(state, g), after: () => afterScene(state) });
+      recordSource = () => {
+        const position = Scene.sceneRecord();
+        return position ? { kind: 'scene', state, position, place: state.place || '第 ' + state.chapter + ' 章' } : null;
+      };
+      const r = await Scene.play(E, tag, state.part, { join: cid => K.join(state, cid), summon: spell => K.summon(state, spell), gifts: K.GIFTS[tag], gift: g => K.gift(state, g), after: () => afterScene(state) }, resume?.position);
+      resume = null;
       if (r === 'battle' && S.battle) { state.camp = true; state.battle = S.battle; continue; }   // stays dark: the camp fades in once its world is built
       K.nextScene(state); continue;
     }
     // the battle's camp
-    K.enterCamp(state, await battleData(state.battle));
-    if (!state.test) Save.write(Save.AUTO, state);     // 自動記錄: the battle's preparation, as it opens [the user's call: it showed the battle before]
-    G.chestFlags = JSON.parse(JSON.stringify(state.chestFlags || {}));   // the chests opened before, by table (rules.js loadChests)
-    if (loaded !== state.battle || dirty) await openBattle(state.battle, K.partyOf(state));
-    else D.party = K.partyOf(state);
-    outroAhead(state.scene);   // (the map the scene's outro opens on, painted while the camp and the battle play)
-    await Scene.clearFade(); if (D.music != null) Audio.music(D.music, 0.6, true);   // the preparation plays the coming battle's song, from the top (not carried on from the scene before) [the user's calls]
-    E.stage(autoPick(D.party, D.partyRules)); setScreen('camp'); orbit(true, 20);
-    const r = await campScene(E, state, () => { D.party = K.partyOf(state); });
-    if (r === 'title' && state.test) { location.href = 'test/index.html'; return; }   // 回到測試 (camp.js)
-    if (r === 'title') { await Scene.darken(); orbit(false); state = await titleMenu(); continue; }
-    if (r.load) { state = r.load; continue; }
+    const battleResume = resume?.battle;
+    resume = null;
+    let chosen;
+    if (battleResume) {
+      await openBattle(state.battle, K.partyOf(state), battleResume);
+      outroAhead(state.scene);
+    } else {
+      K.enterCamp(state, await battleData(state.battle));
+      if (!state.test) Save.write(Save.AUTO, state);
+      G.chestFlags = JSON.parse(JSON.stringify(state.chestFlags || {}));
+      if (loaded !== state.battle || dirty) await openBattle(state.battle, K.partyOf(state));
+      else D.party = K.partyOf(state);
+      outroAhead(state.scene);
+      await Scene.clearFade(); if (D.music != null) Audio.music(D.music, 0.6, true);
+      E.stage(autoPick(D.party, D.partyRules)); setScreen('camp'); orbit(true, 20);
+      recordSource = () => campRecord(state);
+      const r = await campScene(E, state, () => { D.party = K.partyOf(state); });
+      recordSource = null;
+      if (r === 'title' && state.test) { location.href = 'test/index.html'; return; }
+      if (r === 'title') { await Scene.darken(); orbit(false); state = await titleMenu(); continue; }
+      if (r.load) { state = r.load; continue; }
+      chosen = r.battle;
+    }
     const before = JSON.parse(JSON.stringify(state));
-    if (!state.test) Save.write(Save.AUTO, before);   // auto-save before every battle
-    const res = await fight(r.battle);
+    if (!state.test && !battleResume) Save.write(Save.AUTO, before);   // auto-save before every battle
+    const res = await fight(chosen, state, battleResume);
     if (res.win) K.afterBattle(state, G.units, true, G.found, G.chestFlags);  // then the scene's outro
     else { state = K.afterBattle(before, G.units, false, G.found, G.chestFlags); if (!state.test) Save.write(Save.AUTO, state); }   // a loss: back to the camp as it was before the battle, but the heroes keep what they gained in it (levels, experience, items) [the user's call]
   }
@@ -314,30 +374,34 @@ async function story(n) {
   await Scene.clearFade();
   return true;
 }
-async function single() {
-  const n = opts.arena ? 'arena' : +((location.hash.match(/battle=(\d+)/) || [])[1] || 13);
-  await openBattle(n);
+async function single(resume = null) {
+  const n = resume?.state.battle ?? (opts.arena ? 'arena' : +((location.hash.match(/battle=(\d+)/) || [])[1] || 13));
+  await openBattle(n, resume && K.partyOf(resume.state), resume?.battle);
   if (opts.arena) { setScreen(null); pgSetup(); arenaSetup(); return pgLoop(); }
   if (/sandbox/.test(location.hash)) {   // debug: staged battle without the turn flow
     E.stage(autoPick(D.party, D.partyRules)); setScreen(null); E.hudRound(); E.cam.release(tileCenter(...D.deploy[0])); E.cam.snap();
     Object.assign(window.__remake, { E, stage: E.stage, ui: E.ui, wait: E.wait, setScreen, endScene }); return;
   }
-  let test = null;
-  thru = !opts.auto && !opts.go && !!await leadIn(n);   // a won test goes on with the scene's outro, the next scenes and battles [the user's call]
+  let test = !opts.auto && !opts.go && resume ? resume.state : null;
+  thru = resume ? !!resume.direct.thru : !opts.auto && !opts.go && !!await leadIn(n);
   if (thru) opts.campaign = true;   // (battle FX: the outro is that scene's, not lines over the map)
   for (;;) {
     let chosen;
-    if (opts.auto || opts.go) chosen = autoPick(D.party, D.partyRules);   // &go: straight into round 1 (no title, lead-in scene, brief, deploy or intro)
-    else {   // the battle's preparation, as the campaign's camp (a test party, 10 of every item in the bag), then its deploy
+    const battleResume = resume?.battle;
+    resume = null;
+    if (!battleResume && (opts.auto || opts.go)) chosen = autoPick(D.party, D.partyRules);
+    else if (!battleResume) {   // the battle's preparation, as the campaign's camp
       if (!test) { told = await story(n); test = K.testGame(D.party, n); }   // the lead-in scene first, once, as the campaign plays it
       if (dirty) await openBattle(n, K.partyOf(test)); else D.party = K.partyOf(test);
       Scene.clearFade(); if (D.music != null) Audio.music(D.music, 0.6, true);   // the preparation: the battle's song from the top
       E.stage(autoPick(D.party, D.partyRules)); setScreen('camp'); orbit(true, 20);
+      recordSource = () => campRecord(test);
       const r = await campScene(E, test, () => { D.party = K.partyOf(test); });
+      recordSource = null;
       if (r === 'title' || r.load) { location.href = 'test/index.html'; return; }
       chosen = r.battle;
     }
-    const res = await fight(chosen);
+    const res = await fight(chosen, test, battleResume);
     if (test && res.win && thru) {   // on as the campaign: the scene after the battle, then the story (the test's state: no saves)
       K.afterBattle(test, G.units, true, G.found, G.chestFlags); test.scene = D.scene; direct = false; return campaign(test);
     }
@@ -347,8 +411,17 @@ async function single() {
 }
 
 async function main() {
+  const resume = readQuickFromURL();
+  if (resume) {
+    direct = !!resume.direct;
+    opts.campaign = !direct;
+    if (direct) Object.assign(opts, resume.direct);
+  }
   mountCheat();   // (first: its keys before any screen's; the Windows app only)
-  mountSpeed(); mountQuality(); mountFontSize(); Audio.mountVolume(); mountMenu();
+  mountSpeed(); mountQuality(); mountFontSize(); Audio.mountVolume();
+  mountMenu({ quickState,
+    canQuickSave: () => !!recordSource && (!document.documentElement.classList.contains('in-scene') || !!Scene.sceneRecord()),
+    loadQuick, notify: quickNotice });
   mountTouchpad({ fieldTaps: opts.arena || opts.free });
   mountGamepad(); mountCursor();   // a controller's buttons as keys (src/gamepad.js); the pointer hidden while keys play (src/cursor.js)
   // the menu, top left: the game speed, the picture quality, the volume and the controls page (src/speed.js, src/quality.js, src/audio.js, src/gamemenu.js)
@@ -356,6 +429,6 @@ async function main() {
   if (/qa/.test(location.hash)) (await import('./qa.js')).install(E);   // QA probes for tools/qa/tour.js
   await document.fonts.ready;
   Object.assign(window.__remake, { K, Save, D });
-  return direct ? single() : campaign();
+  return direct ? single(resume) : campaign(resume?.state, resume);
 }
 main().catch(e => { console.error(e); document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;top:0;left:0;color:#f88;z-index:99">' + e.stack + '</pre>'); });

@@ -865,15 +865,14 @@ async function bladeCyclone(ctx) {
 
 // ---------------------------------------------------------------- arrows (黃飛虎)
 // 氣動箭 / 狂飆箭: [ROM fx 13, 17] arrows loosed into the sky drop into every cell of the cross and stick, the first on
-// the original's one sound (3.02 s after the cast begins), and a whirlwind rises out of each (4.2-5.3 s); over at 6.8 s
-async function arrowVolley(ctx, col, wind) {
-  const v = ctx.vfx, cells = cellsOf(ctx), c0 = cells[0], a = ctx.caster, F = 3.02, E = 6.78;
+// the original's one sound (3.02 s after the cast begins), then a whirlwind rises out of each for 2.5 s in 氣動箭.
+async function arrowVolley(ctx, col, wind, spinLength = 1.5) {
+  const v = ctx.vfx, cells = cellsOf(ctx), c0 = cells[0], a = ctx.caster, F = 3.02, E = 6.78 + (spinLength - 1.5);
   await intro(ctx, col, { dur: 600, dist: 11, pitch: 0.45 });
   await channel(ctx, col, F - 0.8);   // (an arrow is 0.8 s from the bow to the ground)
   cueAt(ctx, F);
   ctx.pose(null); a.act = { kind: 'atk', frame: 1 };
   const from = a.chest().add(V(0, 0.3, 0));
-  const sticks = [];
   cells.forEach((c, i) => later(i * 90, () => {
     const g = arrowMesh(col, 0.6), rib = v.ribbon({ col, width: 0.06, n: 16 }), land = c.clone().add(V(rand(-0.15, 0.15), 0.25, rand(-0.15, 0.15))), up = from.clone().add(V(rand(-0.4, 0.4), 6.5, rand(-0.4, 0.4)));
     for (const m of g.userData.glow) m.material.opacity = 0.5;
@@ -888,8 +887,8 @@ async function arrowVolley(ctx, col, wind) {
   }));
   later(250, () => { a.act = null; });
   await ctx.until(F + 1.15);
-  for (const c of cells) swirl(v, c, wind, 0.25, 0.85, 2.6, 1.5, { speed: 6, twist: 5, sway: true, foam: wind.map(x => x * 0.5 + 0.5), intensity: 0.55, normal: true, soft: true });
-  for (const c of cells) for (let i = 0; i < 18; i++) later(i * 40, () => { const ang = rand(0, 6.28), r = rand(0.2, 0.6); v.spark(c.x + Math.cos(ang) * r, c.y + rand(0.05, 0.4), c.z + Math.sin(ang) * r, { vy: rand(1.2, 2.2), life: 0.9, size: 0.05, r: wind[0], gg: wind[1], b: wind[2], shape: 1, orb: { x: c.x, z: c.z, w: rand(7, 11) } }); });
+  for (const c of cells) swirl(v, c, wind, 0.25, 0.85, 2.6, spinLength, { speed: 6, twist: 5, sway: true, foam: wind.map(x => x * 0.5 + 0.5), intensity: 0.55, normal: true, soft: true });
+  for (const c of cells) for (let i = 0; i < Math.round(spinLength * 12); i++) later(i * 40, () => { const ang = rand(0, 6.28), r = rand(0.2, 0.6); v.spark(c.x + Math.cos(ang) * r, c.y + rand(0.05, 0.4), c.z + Math.sin(ang) * r, { vy: rand(1.2, 2.2), life: 0.9, size: 0.05, r: wind[0], gg: wind[1], b: wind[2], shape: 1, orb: { x: c.x, z: c.z, w: rand(7, 11) } }); });
   v.ring(c0, wind, 2.6, 0.6); glowTargets(ctx, 0.7, 1);
   await ctx.wait(500); ctx.hit(); await ctx.until(E - 0.2); outro(ctx);
 }
@@ -902,7 +901,7 @@ async function arrowStorm(ctx) {
   await ctx.until(F - 0.3);
   DARK(ctx, 0.75, 0.95, 0.85, 0.7);
   const L = F + 3.1 - ctx.now();   // (to the flash)
-  swirl(v, at, wind, 0.4, 1.2, 3.6, L, { speed: 6, twist: 5, sway: true, intensity: 0.6, normal: true, soft: true });
+  swirl(v, at, wind, 0.65, 1.65, 4.5, L, { speed: 6, twist: 5, sway: true, intensity: 0.86, normal: true, soft: true });
   const N = Math.round((L - 0.45) / 0.055); cueAt(ctx, F);
   for (let i = 0; i < N; i++) later(140 + i * 55, () => {
     const a = rand(0, 6.28), e = rand(-0.2, 0.5), d = V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)), c = at.clone().setY(at.y + rand(0.3, 1.3));
@@ -914,7 +913,7 @@ async function arrowStorm(ctx) {
   ticker(v, L, () => { for (const a of tgts(ctx)) a.flash = Math.random() < 0.4 ? 0.6 : 0; }, () => { for (const a of tgts(ctx)) a.flash = 0; });
   await ctx.until(F + 3.1);
   v.flash([0.9, 0.95, 1], 0.4); v.shake(0.16, 0.3); DARK(ctx, 0.3, 0.95, 0.85, 0.7);
-  for (const c of cells) swirl(v, c, wind, 0.3, 0.9, 2.8, 1.3, { speed: 7, twist: 5, sway: true, intensity: 0.5, normal: true, soft: true });
+  for (const c of cells) swirl(v, c, wind, 0.45, 1.15, 3.6, 1.3, { speed: 7, twist: 5, sway: true, intensity: 0.68, normal: true, soft: true });
   v.ring(at, wind, spreadOf(cells) * 2 + 2, 0.7);
   ctx.hit(); await ctx.until(E - 0.2); outro(ctx);
 }
@@ -965,8 +964,8 @@ async function hurricane(ctx) {
     if (Math.random() < dt * 50) { const ang = rand(0, 6.28), r = rand(0.5, 1.4); v.spark(at.x + Math.cos(ang) * r, at.y + rand(0.05, 0.6), at.z + Math.sin(ang) * r, { vy: rand(1.5, 3.5), life: rand(1, 1.5), size: rand(0.05, 0.09), r: 0.55, gg: 0.5, b: 0.42, shape: 1, orb: { x: at.x, z: at.z, w: 6 } }); }   // stones
     if (Math.random() < dt * 14) { const ang = rand(0, 6.28), r = rand(0.8, 1.6); v.smokePuff(at.x + Math.cos(ang) * r, at.y + 0.2, at.z + Math.sin(ang) * r, { vy: rand(0.8, 1.6), life: 1.2, size: 0.4, size1: 1.1, tint: [0.5, 0.46, 0.4], orb: { x: at.x, z: at.z, w: 4 } }); }   // dust
   }, () => streaks.forEach(r => r.end()));
-  const face0 = a ? a.u.facing : null, drop = S - 0.25 - ctx.now();   // (it falls for 0.25 s: the slam on the second sound)
-  if (a) ticker(v, drop + 0.55, (k, dt, t) => { a.lift = t < drop ? ease(Math.min(1, t / 1.2)) * 2.8 : 2.8 * (1 - ((t - drop) / 0.25) ** 2); a.lift = Math.max(0, a.lift); a.u.facing = ['down', 'right', 'up', 'left'][Math.floor(t * 16) % 4]; },
+  const liftHeight = 4.2, face0 = a ? a.u.facing : null, drop = S - 0.25 - ctx.now();   // (it falls for 0.25 s: the slam on the second sound)
+  if (a) ticker(v, drop + 0.55, (k, dt, t) => { a.lift = t < drop ? ease(Math.min(1, t / 1.2)) * liftHeight : liftHeight * (1 - ((t - drop) / 0.25) ** 2); a.lift = Math.max(0, a.lift); a.u.facing = ['down', 'right', 'up', 'left'][Math.floor(t * 16) % 4]; },
     () => { a.lift = 0; a.u.facing = face0; });
   // the slam: the cyclone comes down with it and bursts out across the ground
   await ctx.until(S);
@@ -1940,7 +1939,7 @@ async function diamondGuard(ctx, col, E) {
       for (let i = 0; i < 20; i++) later(800 + i * 25, () => v.spark(P.x + rand(-0.5, 0.5), P.y + rand(0.2, 1.8), P.z + rand(-0.5, 0.5), { vy: rand(0.6, 1.4), life: 0.9, size: 0.05, r: col[0], gg: col[1], b: col[2], shape: 5 }));
     });
   }
-  await ctx.until(F + 1.5); ctx.hit(); await ctx.until(E - 0.1); outro(ctx);
+  await ctx.until(E - 0.1); outro(ctx);
 }
 // 金剛破 / 真元歸天: [ROM fx 48, 49] a shield shows before each target, cracks and shatters on the original's one sound (F s
 // after the cast begins); dark miasma sinks into it; over at E
@@ -1967,7 +1966,7 @@ async function shieldBreak(ctx, col, F, E) {
       ticker(v, 0.9, k2 => { t.flash = (0.4 * (1 - k2)) * (Math.random() < 0.5 ? 1 : 0); }, () => { t.flash = 0; });
     });
   }
-  await ctx.until(F); ctx.cue(); await ctx.wait(200); ctx.hit(); await ctx.until(E - 0.1); outro(ctx);
+  await ctx.until(F); ctx.cue(); await ctx.until(E - 0.1); outro(ctx);
 }
 // 封魔符: [ROM fx 50] a talisman flies to the target and sticks, flaring with each of the original's nine sounds (the first
 // 1.8 s after the cast begins, a sixth of a second apart), and a 封 seal locks around it (3.3 s), the target flickering
@@ -2286,32 +2285,39 @@ async function summonPhoenix(ctx) {
   ticker(v, 1.4, () => { for (let i = 0; i < 2; i++) v.spark(at.x + rand(-2.5, 2.5), at.y + rand(2, 4), at.z + rand(-2, 2), { vy: -rand(0.3, 0.7), vx: rand(-0.3, 0.3), life: rand(1.2, 1.8), size: rand(0.03, 0.05), r: 1, gg: rand(0.4, 0.6), b: 0.15, shape: 6 }); });
   await ctx.until(END); outro(ctx);
 }
-// 麒麟獸 [ROM fx 56; remade next-gen, 2026-10-23]: the qilin materialises in jade fire and gallops in an arc across the
-// field, green flames rising from its hoofprints, then leaps up and holds in the air beside the area, flaring as it
-// calls down the sky: with each of the original's eleven sounds (the first 3.9 s after the cast begins) columns of golden
-// lightning, in rounds [the user's call, 2026-11-17: one column a sound looked weak]: one on a target with a ring of jade
-// fire running out over the ground; two at once with an arc between them; three in a turning triangle round the area,
-// jade fire bursting up; a ring of six round it; the last on every cell, whiting out the screen (over at 10.7 s)
+// 麒麟獸 [ROM fx 56]: the qilin leaves jade sparks in its hoofprints, then rises beside the targets. The original eleven
+// sound cues drive rounds of golden lightning, with jade shockwaves spreading at ground level and shards thrown up.
 async function summonQilin(ctx) {
-  const v = ctx.vfx, S = v.world.scene, cells = cellsOf(ctx), c0 = mid(cells), B = basis(ctx), gold = [1, 0.9, 0.35], FIRST = 3.9, END = 10.7;
+  const v = ctx.vfx, S = v.world.scene, cells = cellsOf(ctx), c0 = mid(cells), B = basis(ctx);
+  const gold = [1, 0.9, 0.35], jade = [0.38, 1, 0.58], paleJade = [0.82, 1, 0.9], FIRST = 3.9, END = 10.7;
   await intro(ctx, gold, { dur: 600, dist: 13.5, pitch: 0.38 });
   DARK(ctx, 0.9, 0.9, 0.8, 0.6);   // (a storm night, blue: gold lightning stands out against it; a green dark read as plain dim grassland)
   ctx.cam.shot(c0.clone().add(V(0, 0.8, 0)), { cine: true, dist: 12, pitch: 0.42, yaw: -0.25, speed: 1.8 });
   // the gallop: an arc in front of the area, left to right
   const a = c0.clone().addScaledVector(B.right, -6).addScaledVector(B.toCam, 1.6), b = c0.clone().addScaledVector(B.right, 6).addScaledVector(B.toCam, 1.6), mid2 = c0.clone().addScaledVector(B.toCam, 3.4);
-  const g = beast(v, 56, 2.3, PAL.jade); S.add(g); const RUN = 2.6; let lastStep = 0;
+  const g = beast(v, 56, 2.3, PAL.jade), trail = v.ribbon({ col: jade, width: 0.1, n: 22 });
+  const RUN = 2.6; let lastStep = 0;
   v.timed(g, RUN, (k, dt, t) => { const U = g.userData; U.fit(); U.face(); U.set('uT', t); U.set('uK', Math.min(1, t / 0.6) * Math.min(1, (RUN - t) / 0.5)); U.flip(false);
-    const p = bezier(a, mid2, b, k); g.position.copy(p).setY(effectH(p.x, p.z) + 1.25 + Math.abs(Math.sin(k * 26)) * 0.12);
-    if (t - lastStep > 0.09) { lastStep = t; const q = p.clone(); q.y = effectH(q.x, q.z); v.decal(q, [0.1, 0.9, 0.35], 0.25, 2.2, {}); for (let i = 0; i < 3; i++) v.flame(q.x + rand(-0.2, 0.2), q.y, q.z + rand(-0.2, 0.2), { size: rand(0.25, 0.4), asp: 2, life: 0.8, vy: 1, tint: [0.45, 1.3, 0.45] }); }
-    v.light(g.position, [0.4, 1, 0.5], 10, 0.05, 6); });
+    const p = bezier(a, mid2, b, k); p.y = effectH(p.x, p.z);
+    g.position.copy(p).add(V(0, 1.25 + Math.abs(Math.sin(k * 26)) * 0.12, 0));
+    trail.push(p.clone().setY(p.y + 0.25));
+    if (t - lastStep > 0.13) {
+      lastStep = t;
+      v.ring(p, jade, 0.48, 0.45, { intensity: 0.75 });
+      v.burst(p.clone().setY(p.y + 0.1), { n: 6, speed: 1.6, cols: [jade, paleJade], size: 0.065, life: 0.65, g: 4, shape: 7 });
+    }
+    v.light(g.position, jade, 10, 0.05, 6);
+  }, () => trail.end());
   // then it leaps up beside the area and holds there, flaring with each strike it calls
   const perch = c0.clone().addScaledVector(B.toCam, -1.2).addScaledVector(B.right, -2.8); perch.y = effectH(perch.x, perch.z) + 2.3;   // (beside the area, in frame: over it, it was cut off at the top)
   let fl = 0;
-  ctx.until(RUN + 0.5).then(() => { const q = beast(v, 56, 2.6, PAL.jade); S.add(q); const L2 = END - ctx.now() - 0.3;
+  ctx.until(RUN + 0.5).then(() => { const q = beast(v, 56, 2.6, PAL.jade), current = v.ribbon({ col: jade, width: 0.07, n: 24 }); const L2 = END - ctx.now() - 0.3;
     v.timed(q, L2, (k, dt, t) => { const U = q.userData; U.fit(); U.face(); U.set('uT', t); U.flip(true); fl = Math.max(0, fl - dt * 3); U.set('uFlash', fl);
       U.set('uK', Math.min(1, t / 0.5) * Math.min(1, (L2 - t) / 0.5)); q.position.copy(perch).setY(perch.y - (1 - Math.min(1, t / 0.6)) * 2 + Math.sin(t * 2.2) * 0.12);
-      if (Math.random() < dt * 20) v.flame(q.position.x + rand(-0.8, 0.8), q.position.y - 1.1, q.position.z + rand(-0.3, 0.3), { size: rand(0.25, 0.4), asp: 2, life: 0.6, vy: 0.6, tint: [0.45, 1.3, 0.45] }); });
-    v.ring(perch.clone().setY(effectH(perch.x, perch.z)), [0.4, 1, 0.5], 2.4, 0.6, { intensity: 1.4 }); });
+      current.push(q.position.clone().add(V(Math.cos(t * 7) * 1.05, -0.65 + Math.sin(t * 5) * 0.25, Math.sin(t * 7) * 0.8)));
+    }, () => current.end());
+    v.ring(perch.clone().setY(effectH(perch.x, perch.z)), jade, 2.4, 0.6, { intensity: 1.4 });
+  });
   const ground = (x, z) => V(x, effectH(x, z), z), R = spreadOf(cells) + 1;
   // a column of golden lightning on c, W its half width
   const column = (c, W, k) => {
@@ -2324,11 +2330,15 @@ async function summonQilin(ctx) {
     v.decal(c, [0.04, 0.02, 0.0], 0.9 * W / 0.85, END, {}); v.ring(c, [1, 0.95, 0.6], 1.8 * W / 0.85, 0.4, { intensity: 1.8 }); v.light(c.clone().setY(c.y + 1), gold, 16, 0.3, 7);
     v.burst(c.clone().setY(c.y + 0.2), { shape: 5, n: 14, speed: 3.5, cols: [[1, 1, 0.85], gold], size: 0.05, life: 0.5 });
   };
-  const jadeRing = (c, r, life) => {   // jade fire running out over the ground from c
-    v.ring(c, [0.4, 1, 0.5], r, life, { intensity: 1.6 });
-    ticker(v, life, k => { const rr = 0.3 + r * (1 - Math.pow(1 - k, 2)); for (let i = 0; i < 3; i++) { const a = rand(0, 6.28), q = ground(c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr); v.flame(q.x, q.y, q.z, { size: rand(0.2, 0.35), asp: 2, life: 0.5, vy: 0.8, tint: [0.45, 1.3, 0.45] }); } });
+  const jadeRing = (c, r, life) => {
+    v.ring(c, jade, r, life, { intensity: 1.45 });
+    v.ring(c, paleJade, r * 0.72, life * 0.75, { intensity: 0.65 });
+    v.burst(c.clone().setY(c.y + 0.15), { n: 8, speed: r * 1.7, cols: [jade, paleJade], size: 0.075, life, g: 5, shape: 7, spread: 0.25 });
   };
-  const geyser = c => { for (let i = 0; i < 10; i++) later(i * 30, () => v.flame(c.x + rand(-0.25, 0.25), c.y + 0.1, c.z + rand(-0.25, 0.25), { size: rand(0.35, 0.6), asp: 2.4, life: 0.8, vy: rand(2.5, 4), tint: [0.45, 1.3, 0.45] })); v.light(c.clone().setY(c.y + 1), [0.4, 1, 0.5], 14, 0.4, 6); };
+  const jadeBurst = c => {
+    v.burst(c.clone().setY(c.y + 0.15), { n: 20, speed: 3.8, cols: [jade, paleJade], size: 0.085, life: 0.95, g: 7, up: 0.85, shape: 7 });
+    v.light(c.clone().setY(c.y + 1), jade, 14, 0.4, 6);
+  };
   const last = ctx.track.length - 1;
   const round = k => {
     fl = 0.45; const big = k === last;   // (1 turned it ghost white with every strike)
@@ -2336,7 +2346,7 @@ async function summonQilin(ctx) {
     else if (k < 3) { const c = cells[k % cells.length]; column(c, 0.85, k); jadeRing(c, 2.4, 0.7); }
     else if (k < 6) { const c1 = cells[k % cells.length], c2 = cells.length > 1 ? cells[(k + 1 + Math.floor(cells.length / 2)) % cells.length] : ground(c1.x + B.right.x * 1.6, c1.z + B.right.z * 1.6);
       column(c1, 0.75, k); column(c2, 0.75, k + 0.5); v.bolt(c1.clone().setY(c1.y + 1.6), c2.clone().setY(c2.y + 1.6), gold, 0.4, { width: 0.07, jag: 0.6 }); }
-    else if (k < 9) { const a0 = (k - 6) * 1.05; for (let i = 0; i < 3; i++) { const c = ground(c0.x + Math.cos(a0 + i * 2.094) * R * 0.8, c0.z + Math.sin(a0 + i * 2.094) * R * 0.8); later(i * 40, () => { column(c, 0.6, k + i); geyser(c); }); } }
+    else if (k < 9) { const a0 = (k - 6) * 1.05; for (let i = 0; i < 3; i++) { const c = ground(c0.x + Math.cos(a0 + i * 2.094) * R * 0.8, c0.z + Math.sin(a0 + i * 2.094) * R * 0.8); later(i * 40, () => { column(c, 0.6, k + i); jadeBurst(c); }); } }
     else { for (let i = 0; i < 6; i++) { const c = ground(c0.x + Math.cos(i * 1.047) * (R + 0.6), c0.z + Math.sin(i * 1.047) * (R + 0.6)); later(i * 30, () => column(c, 0.5, k + i)); } jadeRing(c0, R + 1, 0.8); }
     v.flash([1, 0.97, 0.8], k >= last - 2 ? 0.42 : 0.18); v.shake(big ? 0.3 : k >= 6 ? 0.16 : 0.12, 0.25); glowTargets(ctx, big ? 1 : 0.5, 0.25);
     if (k === 3 || k === 9) look(ctx, c0.clone().add(V(0, 0.8, 0)), { cine: true, dist: k === 3 ? 11 : 13, pitch: k === 3 ? 0.34 : 0.48, yaw: k === 3 ? 0.3 : -0.4, speed: 1.6 });
@@ -2453,7 +2463,7 @@ async function houndNext(ctx) {
 export const SPELLBOOK = {
   2: c => swordStorm(c, [0.45, 0.85, 1]), 3: skySwords, 5: qiankunBreak, 6: rainbowDash, 7: furySwords,
   8: earthSplit, 9: crossSlash, 10: bladeOrbit, 11: bladeCyclone,
-  13: c => arrowVolley(c, [1, 0.6, 0.25], [0.45, 0.8, 0.5]), 14: arrowStorm, 15: hurricane, 17: c => arrowVolley(c, [0.8, 0.5, 1], [0.55, 0.4, 0.8]),
+  13: c => arrowVolley(c, [1, 0.6, 0.25], [0.62, 0.78, 0.88], 2.5), 14: arrowStorm, 15: hurricane, 17: c => arrowVolley(c, [0.8, 0.5, 1], [0.55, 0.4, 0.8]),
   18: burstFist, 19: fiveQi, 20: quake, 21: risingDragon,
   24: inferno, 25: skyFire, 27: iceSplit, 28: blizzard, 29: iceAvalanche,
   31: fiveThunder, 32: thunderStorm, 33: greatThunder,

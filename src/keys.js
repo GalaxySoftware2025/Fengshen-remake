@@ -17,6 +17,8 @@ const codeOf = k => k == null ? '' : k === ' ' ? 'Space' : k.length === 1 ? 'Key
 export const is = (e, action) => KEYS[action].includes(e.code || codeOf(e.key));
 // the direction e moves in, or null
 export const dirOf = e => ['up', 'down', 'left', 'right'].find(a => is(e, a)) || null;
+// The global menu and its dialogs own the input while they cover the game.
+export const menuLayer = () => document.querySelector('#controls:not(.hidden)') || document.querySelector('#gmenu.open');
 // The controls page shown on a player's first visit (main.js controlsPage) [the user's request, 2026-10-29]: one row a
 // line, every action above in some row (tools/qa/keys.js checks it); caps are the keys drawn as keys, also the others.
 export const HELP = [

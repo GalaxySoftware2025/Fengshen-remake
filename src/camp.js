@@ -8,6 +8,7 @@ import { sfx, SFX } from './audio.js';
 import { uiScale } from './uiscale.js';
 import { onFontSize } from './fontsize.js';
 import { keynav } from './keynav.js';
+import { itemDesc, spellDesc } from './ui.js';
 const { D } = R;
 const $ = id => document.getElementById(id);
 const C = () => globalThis.COMMON;
@@ -18,7 +19,7 @@ const dateText = t => { const d = new Date(t); return (d.getMonth() + 1) + '/' +
 
 // ---------------------------------------------------------------- save slots (camp and title)
 // mode 'save' | 'load'; resolves to the loaded state (load), true (saved) or null (closed)
-export function slotList(E, box, mode, state) {
+export function slotList(E, box, mode, state, quickLoad) {
   return new Promise(res => {
     const draw = () => {
       box.innerHTML = `<h3>${mode === 'save' ? '儲存記錄' : '讀取記錄'}</h3>`;
@@ -44,7 +45,7 @@ export function slotList(E, box, mode, state) {
       box.appendChild(t);
       const bar = h('div', 'bar');
       if (mode === 'save') { const b = h('button', '', '匯出檔案'); b.onclick = () => Save.exportFile(state); bar.appendChild(b); }
-      else { const b = h('button', '', '匯入檔案'); b.onclick = async () => { const s = await Save.importFile(); if (s) ask(null, `要${verb('讀取')}${verb('匯入')}的記錄嗎？`, () => res(s)); else E.ui.toast('不是有效的記錄檔', 1200); }; bar.appendChild(b); }
+      if (quickLoad && Save.quickAny()) { const b = h('button', '', '即時讀檔'); b.onclick = quickLoad; bar.appendChild(b); }
       const x = h('button', '', '返回'); x.onclick = () => res(null); bar.appendChild(x);
       box.appendChild(bar);
     };
@@ -62,6 +63,13 @@ export function slotList(E, box, mode, state) {
 let refit = null; onFontSize(() => { if (refit) requestAnimationFrame(refit); });
 // the action a question asks about, in its own colour (覆蓋, 儲存, 讀取, 回到標題) [the user's call, 2026-11-22]
 export const verb = w => `<em class="verb">${w}</em>`;
+export function titleQuestion(label, warn, accept, decline) {
+  const q = h('div', 'lask', `<span>要${verb(label)}嗎？${warn ? '（尚未儲存的進度將會失去）' : ''}</span>`);
+  const yes = h('button', '', '是'), no = h('button', 'on', '否');
+  yes.onclick = accept; no.onclick = decline;
+  q.append(yes, no);
+  return q;
+}
 
 // ---------------------------------------------------------------- the camp
 // (shown only on the camp's menu: the jobs that open it, not every scene the campaign passes on the way)
@@ -91,8 +99,8 @@ function people(E, box, state) {
     card.insertAdjacentHTML('beforeend', `<div class="pn"><b>${H.name}</b><span>${H.cls}・${H.elem}　Lv ${r.lv}　經驗 ${r.exp}</span></div>
       <div class="ps">${statLine(r)}</div>
       ${next ? `<div class="pg"><b>下一級</b>生命 +${next[0]}　法力 +${next[1]}　攻 +${next[2]}　防 +${next[3]}　速 +${next[4]}${g[r.lv][5] !== 255 ? '　學會「' + C().spells[g[r.lv][5]].name + '」' : ''}</div>` : ''}
-      <div class="pl"><b>法術</b>${r.spells.map(i => `<span title="${C().spells[i].name}">${C().spells[i].name}<small>${C().spells[i].mp}</small></span>`).join('') || '—'}</div>
-      <div class="pl"><b>道具</b>${r.items.map(i => `<span title="${C().itemDesc[i]}">${itemName(i)}</span>`).join('') || '—'}</div>
+      <div class="pl"><b>法術</b>${r.spells.map(i => `<span title="${spellDesc(C().spells[i])}">${C().spells[i].name}<small>${C().spells[i].mp}</small></span>`).join('') || '—'}</div>
+      <div class="pl"><b>道具</b>${r.items.map(i => `<span title="${itemDesc(i, C())}">${itemName(i)}</span>`).join('') || '—'}</div>
       ${D.partyRules.forced.includes(cur) ? '<div class="pf">此戰必須出陣</div>' : D.partyRules.unavailable.includes(cur) ? '<div class="pf off">此戰無法出陣</div>' : ''}`);
     wrap.append(list, card); box.appendChild(wrap);
   };
@@ -125,8 +133,8 @@ function fly(id, from, toEl) {
   };
   requestAnimationFrame(step);
 }
-function items(E, box, state, refreshParty) {
-  let cur = state.roster[0].cid, hover = null;
+function items(E, box, state, refreshParty, nav) {
+  let cur = state.roster[0].cid;
   const draw = () => {
     box.innerHTML = '<h3>裝備物品</h3>';
     const tabs = h('div', 'htabs'), out = cid => !(state.pick || []).includes(cid);   // not chosen for the next battle: greyed, as on 出戰人選 [the user's call]
@@ -136,8 +144,8 @@ function items(E, box, state, refreshParty) {
       t.onclick = () => { cur = r.cid; draw(); }; tabs.appendChild(t);
     }
     const r = K.heroRec(state, cur), p = D.party.find(u => u.cid === cur);
-    const say = id => { hover = id; desc.classList.toggle('off', id == null);   // the effect only while the cursor is on an item [the user's call]
-      desc.innerHTML = id == null ? '' : `${ICON(id)}<div><b>${C().items[id].name}</b>${C().items[id].equip ? '<i class="eq">裝</i>' : ''}<br>${C().itemDesc[id] || ''}</div>`; };
+    const say = id => { desc.classList.toggle('off', id == null);   // the effect only while the cursor is on an item [the user's call]
+      desc.innerHTML = id == null ? '' : `${ICON(id)}<div><b>${C().items[id].name}</b>${C().items[id].equip ? '<i class="eq">裝</i>' : ''}<br>${itemDesc(id, C())}</div>`; };
     // the hero in a ring of eight slots (the original's: three either side, one above, one below)
     const ring = h('div', 'iring'), fig = h('div', 'ifig' + (out(cur) ? ' out' : '')); fig.appendChild(E.bank.walker(p.sprite, 4, out(cur)));   // marking time [the user's call]; grey and standing if not going
     fig.insertAdjacentHTML('beforeend', `<b>${C().heroes[cur].name}</b><small>${r.items.length} / ${K.MAX_HELD}</small>`); ring.appendChild(fig);
@@ -152,12 +160,20 @@ function items(E, box, state, refreshParty) {
     }
     const bag = h('div', 'ibag'); bag.innerHTML = '<h4>行囊</h4>';
     const ids = Object.keys(state.bag).map(Number).sort((a, b) => a - b);
-    for (const id of ids) {
+    for (const [index, id] of ids.entries()) {
       const ok = K.mayHold(r, C().items[id]), row = h('div', 'it' + (ok ? '' : ' no'), `${ICON(id)}<span>${itemName(id)}</span><small>${state.bag[id]}</small>`);
       row.onmouseenter = () => say(id); row.onmouseleave = () => say(null);
       row.dataset.id = id;
-      row.onclick = () => { const from = (row.querySelector('.ico') || row).getBoundingClientRect(), err = K.give(state, cur, id); if (err) return E.ui.toast(err, 1100);
-        sfx(SFX.ok); refreshParty(); draw(); const held = K.heroRec(state, cur).items, sl = box.querySelector('.islot.s' + held.lastIndexOf(id)); fly(id, from, sl); };
+      row.onclick = () => {
+        const from = (row.querySelector('.ico') || row).getBoundingClientRect(), scroll = bag.scrollTop;
+        const err = K.give(state, cur, id); if (err) return E.ui.toast(err, 1100);
+        sfx(SFX.ok); refreshParty(); draw();
+        const nextBag = box.querySelector('.ibag'), rows = nextBag.querySelectorAll('.it:not(.none)');
+        nextBag.scrollTop = scroll;
+        nav.focus(nextBag.querySelector(`[data-id="${id}"]`) || rows[Math.min(index, rows.length - 1)] || box.querySelector('.pt.on'));
+        const held = K.heroRec(state, cur).items;
+        fly(id, from, box.querySelector('.islot.s' + held.lastIndexOf(id)));
+      };
       bag.appendChild(row);
     }
     if (!ids.length) bag.appendChild(h('div', 'it none', '行囊是空的'));
@@ -218,9 +234,11 @@ export async function campScene(E, state, onChange) {
   const fit = () => {
     const c = campEl; c.style.zoom = ''; c.style.left = c.style.right = ''; c.style.removeProperty('--vh');
     if (matchMedia('(max-height: 520px)').matches) {
-      const pad = $('touchpad'), shown = e => e && e.offsetParent && e.getBoundingClientRect().width > 0;
-      const dp = pad && pad.querySelector('.tp-left'), ok = pad && pad.querySelector('.tp-right');   // (the pad's areas whole: a touch there is the pad's)
-      const gl = shown(dp) ? Math.round(dp.getBoundingClientRect().right + 8) : 0, gr = shown(ok) ? Math.round(innerWidth - ok.getBoundingClientRect().left + 8) : 0;
+      const gutter = name => {
+        const w = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+        return w > 0 ? Math.round(w + 8) : 0;
+      };
+      const gl = gutter('--padL'), gr = gutter('--padR');
       const z = Math.min(1, innerHeight / 412, (innerWidth - gl - gr) / 760);
       c.style.zoom = z; c.style.setProperty('--vh', innerHeight / z + 'px'); c.style.left = gl + 'px'; c.style.right = gr + 'px';
       const r = c.getBoundingClientRect(); if (Math.abs(r.left - gl) > 2) { c.style.left = gl / z + 'px'; c.style.right = gr / z + 'px'; }   // (a zoom that scales the box's own offsets too)
@@ -242,7 +260,8 @@ export async function campScene(E, state, onChange) {
     // the row as tall as 選單, so the menu starts below it (選單 grows with a larger text: it lay over 查看人物, src/fontsize.js)
     if (g) { const need = (g.bottom + 4 - head.getBoundingClientRect().top) / z; if (need > head.getBoundingClientRect().height / z) head.style.minHeight = Math.ceil(need) + 'px'; } };
   const ro = typeof ResizeObserver !== 'undefined' && gm ? new ResizeObserver(fitHead) : null; if (ro) ro.observe(gm);
-  window.addEventListener('resize', fit); requestAnimationFrame(fit); fit(); refit = fit;   // (and when the text's size changes)
+  window.addEventListener('resize', fit); window.addEventListener('padlayoutchange', fit);
+  requestAnimationFrame(fit); fit(); refit = fit;   // (and when the text's size changes)
   const refreshParty = onChange;
   // who goes: kept from an earlier visit to this battle's camp if still allowed, else only the heroes it must take
   // (campaign.js campPick)
@@ -267,7 +286,7 @@ export async function campScene(E, state, onChange) {
     box.classList.remove('hidden');
     if (id === 'people') people(E, box, state);
     else if (id === 'cond') conditions(E, box);
-    else if (id === 'items') items(E, box, state, refreshParty);
+    else if (id === 'items') items(E, box, state, refreshParty, nav);
     else if (id === 'pick') lineup(E, box, state, false);
     else if (id === 'save' || id === 'load') slotList(E, box, id, state).then(v => {
       if (id === 'load' && v) return pick({ load: v });
@@ -294,9 +313,8 @@ export async function campScene(E, state, onChange) {
         if (id === 'title') {   // asked first [the user's call, 2026-11-22], in the page, 否 lit
           for (const b2 of menu.children) b2.classList.toggle('on', b2 === b);
           box.classList.remove('hidden'); box.innerHTML = `<h3>${label}</h3>`;
-          const q = h('div', 'lask', `<span>要${verb(state.test ? '回到測試' : '回到標題')}嗎？${state.test ? '' : '（尚未儲存的進度將會失去）'}</span>`), yes = h('button', '', '是'), no = h('button', 'on', '否');
-          yes.onclick = () => res('title'); no.onclick = () => { open('people'); nav.focus(b, true); };
-          q.append(yes, no); box.appendChild(q); return;
+          box.appendChild(titleQuestion(label, !state.test, () => res('title'), () => { open('people'); nav.focus(b, true); }));
+          return;
         }
         open(id);
         // the frame straight onto the page's first item [the user's call, 2026-11-21: 出戰人選 on 林雲, 儲存記錄 on 記錄一]
@@ -306,7 +324,7 @@ export async function campScene(E, state, onChange) {
     }
     open('people');
   });
-  nav.stop(); if (ro) ro.disconnect(); window.removeEventListener('resize', fit); refit = null; campEl.style.zoom = ''; campEl.style.left = campEl.style.right = '';
+  nav.stop(); if (ro) ro.disconnect(); window.removeEventListener('resize', fit); window.removeEventListener('padlayoutchange', fit); refit = null; campEl.style.zoom = ''; campEl.style.left = campEl.style.right = '';
   E.ui.show('camp', false);
   return result;
 }

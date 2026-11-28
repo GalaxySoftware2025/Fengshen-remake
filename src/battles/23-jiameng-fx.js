@@ -2,6 +2,8 @@
 // bridge breaking a row a round from the south (the rules: 23-jiameng.js).
 import { jiamengBridge, breakRow } from '../remake/jiameng.js';
 import { sfx } from '../audio.js';
+import { G } from '../rules.js';
+import { ROW0 } from './23-jiameng.js';
 
 // a row of the bridge breaks: the camera pans to it (the player's zoom kept), the logs split and fall into the water
 // over the original's 80 frames (twenty steps of four), its crash (0x80A0) half way; whoever stood there goes down with
@@ -23,5 +25,6 @@ async function rowFalls(E, row, victims) {
 
 export default {
   look: { set: jiamengBridge },
+  restore() { for (let row = ROW0; row > G.row; row--) breakRow(row, 1); },
   roundStart: (E, ev) => ev && ev.row != null ? rowFalls(E, ev.row, ev.victims || []) : null,
 };

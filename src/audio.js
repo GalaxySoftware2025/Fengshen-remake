@@ -104,7 +104,7 @@ export async function music(id, fade = 0.6, restart = false) {
   release(id);
 }
 // play effect id (or a name in SFX) once
-// o: { vol (0-1), rate (playback speed: pitch), ch, hold }. ch: the channels it plays on in the original (data/spellsound.js
+// o: { vol (0-1), rate (playback speed: pitch), offset and duration (seconds within the clip), ch, hold }. ch: the channels it plays on in the original (data/spellsound.js
 // SFX_CH: 'd' the DAC, '0'-'3' the PSG's): as the driver does, it cuts off any effect asked for before it still playing
 // on a channel it shares, and one asked for after it on one has it never start (the order of the asking, not of the
 // loading). hold: its first frame (1/60 s) sounds over and over until the next on its channels cuts it (the driver
@@ -125,7 +125,9 @@ export async function sfx(id, o = {}) {
   const src = ctx.createBufferSource(); src.buffer = buf; if (o.rate) src.playbackRate.value = o.rate;
   if (o.hold) { src.loop = true; src.loopStart = 0; src.loopEnd = Math.min(buf.duration, 1 / 60); }
   if (o.vol != null) { const g = ctx.createGain(); g.gain.value = o.vol; src.connect(g); g.connect(sfxBus); } else src.connect(sfxBus);
-  src.start(); if (o.hold) src.stop(ctx.currentTime + o.hold + 1);
+  if (o.duration != null) src.start(0, o.offset || 0, o.duration);
+  else src.start(0, o.offset || 0);
+  if (o.hold) src.stop(ctx.currentTime + o.hold + 1);
   if (ch.length) {
     // (tools/qa/spells.js: each voice's span on the game clock, to see none overlaps another on its channels)
     const v = { n, ch, src, qa: window.__qa ? { id, ch: o.ch, hold: !!o.hold, t0: now(), t1: null } : null }; voices.add(v);

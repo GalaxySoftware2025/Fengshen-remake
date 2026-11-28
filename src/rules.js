@@ -109,6 +109,30 @@ export function expFor(a, d, killed) {           // [ROM] 0x12372
 
 // ---------------------------------------------------------------- state
 export const G = { units: [], round: 0, terrain: [], over: null, triggerFired: false, chests: [], found: [], chestFlags: {} };   // chestFlags: ff3252, kept across battles (campaign.js)
+// Unit references in hooks (callers, the active unit and new arrivals) point back into the restored unit table.
+export function snapshotBattle() {
+  const ids = new Map(G.units.map((u, i) => [u, i]));
+  return JSON.stringify({ board: G, random: rngState }, function (key, value) {
+    if (this !== G.units && ids.has(value)) return { $unit: ids.get(value) };
+    if (value instanceof Set) return { $set: [...value] };
+    return value;
+  });
+}
+export function restoreBattle(snapshot) {
+  const { board: state, random } = JSON.parse(snapshot);
+  function restore(value) {
+    if (!value || typeof value !== 'object') return value;
+    if (Object.hasOwn(value, '$unit')) return state.units[value.$unit];
+    if (Object.hasOwn(value, '$set')) return new Set(value.$set.map(restore));
+    for (const key of Object.keys(value)) value[key] = restore(value[key]);
+    return value;
+  }
+  restore(state);
+  if (D.rooms) useRoom(state.room ?? (H.startRoom || 0));
+  for (const key of Object.keys(G)) delete G[key];
+  Object.assign(G, state);
+  rngState = random;
+}
 export function makeUnit(src, side, extra) {
   return Object.assign({
     side, name: src.name, cid: src.cid, sprite: src.sprite, lv: src.lv, atk: src.atk, df: src.df, spd: src.spd,
@@ -185,8 +209,8 @@ export function spellEffect(caster, sp) {
   if (id === 43) return { kind: 3 };                                         // 還魂咒: a fallen hero back (revive)
   if (id === 44) return { kind: 12, apply: cure('poison') };                 // 靈血咒: poison only [0x28B4E]
   if (id === 45) return { kind: 12, apply: cure(null) };                     // 淨衣咒: clears 麻痺, which nothing in the game sets [0x28B72]
-  if (id === 46 || id === 47) return { kind: 12, apply: t => powChange(t, sp.pow, 1) };    // 金剛咒, 真元護體: +15 for 4
-  if (id === 48 || id === 49) return { kind: 13, apply: t => powChange(t, sp.pow, -1) };   // 金剛破, 真元歸天: -6 for 3
+  if (id === 46 || id === 47) return { kind: 12, afterAnimation: true, apply: t => powChange(t, sp.pow, 1) };    // 金剛咒, 真元護體: +15 for 4
+  if (id === 48 || id === 49) return { kind: 13, afterAnimation: true, apply: t => powChange(t, sp.pow, -1) };   // 金剛破, 真元歸天: -6 for 3
   if (id === 50) return { kind: 13, apply: t => putStatus(caster, t, 'seal', sp.pow) };    // 封魔符
   if (id === 51) return { kind: 13, apply: t => putStatus(caster, t, 'sleep', sp.pow) };   // 迴夢
   if (sp.kind === 12) return { kind: 12, apply: heal(sp.pow, 0) };           // 歸元 .. 觀音下凡: HP (凝神 too: HP, not MP)
@@ -235,14 +259,15 @@ export function raise(u, x, y) {
 // a word; attack, defence and speed are bytes, so for them the wrap comes back to the drop); HP and MP gain nothing once
 // their maximum is 999 or more, attack, defence and speed nothing at 255; no level past 99
 export function levelUp(u) {
-  const g = u.growth; if (!g) { u.lv++; return { lv: u.lv }; }
+  const g = u.growth || (u.guest && D.guestGrowth?.[u.cid]);
+  if (!g) { u.lv++; return { lv: u.lv }; }
   if (u.lv >= 99 || !g[u.lv]) return { lv: u.lv };
   const before = g[u.lv - 1], after = g[u.lv]; u.lv++;
   const gain = k => (after[k] - before[k]) & 0xFF, ch = { lv: u.lv, hp: 0, mp: 0, atk: 0, df: 0, spd: 0 };
   if (u.mhp < 999 && gain(0)) { ch.hp = gain(0); u.mhp += ch.hp; u.hp += ch.hp; }   // [0x12C9A: the max HP word, +0x28]
   if (u.mmp < 999 && gain(1)) { ch.mp = gain(1); u.mmp += ch.mp; u.mp += ch.mp; }
   for (const [k, s] of [[2, 'atk'], [3, 'df'], [4, 'spd']]) if (u[s] !== 255 && gain(k)) { const v = (u[s] + gain(k)) & 0xFF; ch[s] = v - u[s]; u[s] = v; }   // [add.b: a byte]
-  if (after[5] !== 255 && !u.spells.includes(after[5])) { u.spells.push(after[5]); ch.spell = after[5]; }
+  if (D.spells[after[5]] && !u.spells.includes(after[5])) { u.spells.push(after[5]); ch.spell = after[5]; }
   return ch;
 }
 
@@ -327,7 +352,7 @@ export function startRound() {
 }
 export function setupBattle(chosen) {
   const k0 = H.startRoom || 0;   // (a battle in rooms starts in the first; battle 17's hook puts it in room 2 before anyone moves, 0x0F3C50)
-  if (D.rooms) { const r = D.rooms[k0]; D.mapW = r.w; D.mapH = r.h; D.terrain = r.terrain; D.chests = r.chests; D.chestTable = r.chestTable; MAP_W = r.w; MAP_H = r.h; }
+  if (D.rooms) useRoom(k0);
   G.units = []; G.round = 0; G.terrain = D.terrain.map(r => r.slice()); G.over = null; G.triggerFired = false;
   G.chests = loadChests(D.chests, D.chestTable); G.found = [];
   const at = p => { const k = (D.party || []).findIndex(q => q.cid === p.cid); return k < 0 ? 99 : k; };
@@ -370,8 +395,8 @@ export function roomExit() {
 // (0x1D6F8, 0x1E42E: a chest opened before is closed again and holds its second item, loadChests);
 // the round count back to 0
 export function enterRoom(k, back = false) {
-  const r = D.rooms[k];
-  G.room = k; D.mapW = r.w; D.mapH = r.h; D.terrain = r.terrain; D.chests = r.chests; D.chestTable = r.chestTable; MAP_W = r.w; MAP_H = r.h;
+  const r = useRoom(k);
+  G.room = k;
   G.terrain = r.terrain.map(row => row.slice());
   const cells = (back ? r.back : r.fwd).cells;
   G.units = G.units.filter(u => u.side === 'player');
@@ -379,6 +404,12 @@ export function enterRoom(k, back = false) {
   for (const e of r.enemies) spawn(e);
   G.chests = loadChests(r.chests, r.chestTable);
   G.round = 0;
+}
+function useRoom(k) {
+  const r = D.rooms[k];
+  D.mapW = MAP_W = r.w; D.mapH = MAP_H = r.h; D.terrain = r.terrain;
+  D.chests = r.chests; D.chestTable = r.chestTable;
+  return r;
 }
 // a guest on the heroes' side (battles 6 and 7's 文王, side 'player', guest): no one commands him, his turn is his AI's
 export const heroes = () => players().filter(u => !u.guest);
@@ -448,16 +479,18 @@ export function revive(type) {
 // [design, the user's call, 2026-11-22] A chest's cell is a cell like any other: anyone may stand on it (as its ground
 // allows: battle 1's 金創藥 is on rock, which no one walks), and picking it as the move target moves there (the original
 // walked a hero next to it and opened it, 0x117DE → 0x117FE). A hero opens a chest by attacking its cell from where his
-// attack reaches: an enemy standing on it is struck first; a hero standing on it, or no one, and the chest is broken open
-// (a hidden one, battle 1's 舍利子, so too: found by attacking the empty-looking cell). Only heroes open chests. The item
+// attack reaches. The original lists unopened chests alongside enemies (0x11FFC), then attacks the occupant of the
+// selected cell (0x1167C), including an ally. An empty chest cell opens, even if the chest is hidden. The item
 // goes to the hero [design: to the bag when the hero already holds 8, or when it is equipment, which only the camp puts
 // on]; the bag gets them after the battle.
 export const MAX_HELD = 8;
 export const chestAt = (x, y) => G.chests.find(c => !c.open && c.x === x && c.y === y);
-// what u's attack on (x, y) strikes: an enemy on it, else a chest (a hero's attack), else nothing
+// An unopened chest makes its cell an attack target for the heroes.
 export function strikeTarget(u, x, y) {
   const t = unitAt(x, y); if (t && foes(u).includes(t)) return { unit: t };
-  const ch = u.side === 'player' && chestAt(x, y); return ch ? { chest: ch } : null;
+  const ch = u.side === 'player' && chestAt(x, y);
+  if (!ch || t === u) return null;
+  return t ? { unit: t } : { chest: ch };
 }
 // an item given to a hero [ROM 0x13012]: into the first free hand, unless it is equipment or the hands are full: then
 // the bag (G.found, after the battle); ids past the item table (0x24 on: battle 17's note) are nothing [ROM 0x0F4D8]

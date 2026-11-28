@@ -139,10 +139,12 @@ let seekAt = +((location.hash.match(/[#&]at=(\d+)/) || [])[1] ?? NaN);
 // (a frame past the scene's battle: its second part, the outro, is played from there, the battle skipped: main.js)
 export const seekPast = S => { const b = S.events.find(e => e.kind === 'battle'); return !!b && Number.isFinite(seekAt) && seekAt > b.f; };
 const seekHold = /[#&]hold\b/.test(location.hash);   // &hold: and stay there (the clock stopped: tools/qa/compare.js shots)
-export async function play(E, tag, part, hooks) {
+let recordPosition = null;
+export const sceneRecord = () => recordPosition?.();
+export async function play(E, tag, part, hooks, resume = null) {
   const S = await sceneData(tag);
   const bi = S.events.findIndex(e => e.kind === 'battle');
-  let seek = Number.isFinite(seekAt) && (part !== 'outro' || (bi >= 0 && seekAt > S.events[bi].f)) ? seekAt : null, lit = false; seekAt = NaN;
+  let seek = resume?.frame ?? (Number.isFinite(seekAt) && (part !== 'outro' || (bi >= 0 && seekAt > S.events[bi].f)) ? seekAt : null), lit = false; seekAt = NaN;
   let t0 = 0, evs = S.events;
   if (part === 'outro') { if (bi < 0) return 'end'; t0 = S.events[bi].f; evs = S.events.slice(bi + 1); }
   else if (bi >= 0) evs = S.events.slice(0, bi + 1);
@@ -345,14 +347,16 @@ export async function play(E, tag, part, hooks) {
   };
   if (mapKey) await setMap(mapKey);
   if (tag === 'prologue' && part === 'intro') song(0x15);   // the new game's prologue sets its song before its script (0x2cdc)
-  let ei = 0;
+  let ei = 0, pending = null;
+  recordPosition = () => seek == null && !skip ? { frame: Math.floor(t), event: pending ?? ei } : null;
   try {
     for (;;) {
       // events due now
-      while (ei < evs.length && (evs[ei].f <= t || skip || (seek != null && evs[ei].f < seek))) {
+      while (ei < evs.length && (resume && seek != null ? ei < resume.event : (evs[ei].f <= t || skip || (seek != null && evs[ei].f < seek)))) {
+        pending = ei;
         const e = evs[ei++];
         if (e.kind === 'prop') propsPassed.add(e);
-        if (seek != null && e.f < seek) {   // seeking (#at=): the state at the seek frame, nothing shown on the way
+        if (seek != null && (resume || e.f < seek)) {   // rebuild the map and props already seen, then resume the event
           if (e.kind === 'music') { if (e.id < 0x8000) song(songOf(tag, e)); }
           else if (e.kind === 'map') { await setMap(e.map, false, e.white); lit = false; }
           else if (e.kind === 'descent') { await setMap(e.map, true); await fade(1, 0); lit = false; }
@@ -366,10 +370,10 @@ export async function play(E, tag, part, hooks) {
           else if (e.kind === 'toss' && worldReady && e.path[e.path.length - 1][0] >= seek) tossEv = e;   // still in the air at the seek frame
           else if (e.kind === 'cell' && worldReady && setFor(mapKeyOf(S, e.f))) setFor(mapKeyOf(S, e.f)).cell?.(E, e.x, e.y, e.block);
           else if (e.kind === 'cell' && worldReady && S.atlas[mapKeyOf(S, e.f)]) await E.world.paintCell(e.x, e.y, 'assets/maps/' + mapKeyOf(S, e.f) + '-blocks.png', S.atlas[mapKeyOf(S, e.f)].indexOf(e.block));
-          else if (e.kind === 'join' && hooks && hooks.join) hooks.join(e.cid);
-          else if (e.kind === 'summon' && hooks && hooks.summon) hooks.summon(e.spell);
+          else if (e.kind === 'join' && !resume && hooks && hooks.join) hooks.join(e.cid);
+          else if (e.kind === 'summon' && !resume && hooks && hooks.summon) hooks.summon(e.spell);
           // @qa scene:42 scene:54
-          else if (e.kind === 'gift' && hooks && hooks.gift) hooks.gift(e);
+          else if (e.kind === 'gift' && !resume && hooks && hooks.gift) hooks.gift(e);
           else if (e.kind === 'native' && worldReady && CUT[e.name]) CUT[e.name](E, e, () => t, slotActor);   // (one still running at the seek frame shows its state there)
           else if (e.kind === 'native' && worldReady) setFor(mapKeyOf(S, e.f))?.native?.(E, e, () => t);   // the set shows the state at the seek frame
           else if (e.kind === 'battle') { ei--; seek = null; }   // past the first part: the battle comes as usual
@@ -454,11 +458,13 @@ export async function play(E, tag, part, hooks) {
         else if (e.kind === 'appear' && worldReady && !skip && !((units.get(e.slot) || {}).tr || { gone: [] }).gone.some(g => Math.abs(g - e.f) <= 12)) appearing.set(e.slot, { t0: e.f, dur: Math.max(20, e.dur || 30), burst: true });
         else if (e.kind === 'battle') { await fade(1, 0.4); heldSong = null; return 'battle'; }   // dark while the battle's world is built (the camp plays the battle's song)
       }
+      pending = null;
       if (seek != null) {   // the seek frame reached: pose, snap the camera, show it if the original shows the world then
         t = Math.max(t, seek); seek = null;
         if (worldReady) { pose(true); warm(E); fresh = false; await clock(); if (lit) await fade(0, 0.2); }
         if (window.__remake) window.__remake.seeked = t;
         if (seekHold) for (;;) { pose(); await clock(); }   // held at the seek frame (a QA shot), for good
+        if (resume) { resume = null; continue; }
       }
       if (t >= tEnd || skip) break;
       if (worldReady) pose();
@@ -468,6 +474,7 @@ export async function play(E, tag, part, hooks) {
     if (part !== 'intro' || bi < 0) await fade(1, 0.4);
     return 'end';
   } finally {
+    recordPosition = null;
     window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); atLabel.classList.add('hidden'); document.documentElement.classList.remove('in-scene');
     if (emote) { emote.parent && emote.parent.remove(emote); }
     clearRoll();

@@ -1,6 +1,6 @@
 // The title's 更新日誌 and the game's version [the user's call, 2026-11-22]. update-log.md at the repo's root, written by
 // hand, newest first; its top heading names the version ("## 2026/11/10 游戏版本 v1.0.1 更新日志"), which the title's
-// foot shows as 遊戲版本 v1.0.1. The apps carry the file (tools/win/game.mjs FILES). Read as bytes and decoded here: the
+// foot shows as 遊戲版本：v1.0.1. The apps carry the file (tools/win/game.mjs FILES). Read as bytes and decoded here: the
 // Windows app serves a .md as application/octet-stream. A build without the file shows neither. tools/qa/updatelog.js
 let log = null;
 export const readLog = () => log || (log = fetch('update-log.md', { cache: 'no-cache' })

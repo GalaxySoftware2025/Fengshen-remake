@@ -20,12 +20,16 @@
   <div id="gmenu">
     <button class="gm-open" title="選單"><i></i><span>選單</span><b class="gm-speed"></b></button>
     <div class="gm-panel hidden">
+      <button class="gm-row gm-quick-save">即時存檔</button>
+      <button class="gm-row gm-quick-load">即時讀檔</button>
+      <button class="gm-row gm-cond">勝利條件</button>
       <div id="speed" class="gm-row"><span>遊戲速度</span><button data-d="-1">−</button><b>×1</b><button data-d="1">＋</button></div>
       <div id="quality" class="gm-row"><span>畫面品質</span><button data-q="0">低</button><button data-q="1">中</button><button data-q="2">高</button></div>
       <div id="fontsize" class="gm-row"><span>文字大小</span><button data-f="0">1</button><button data-f="1">1.25</button><button data-f="2">1.5</button></div>
       <div id="volume" class="gm-row"><span>音量</span><button data-d="-1">−</button><b>100%</b><button data-d="1">＋</button></div>
-      <button class="gm-row gm-cond">勝利條件</button>
       <button class="gm-row gm-keys">控制按鍵</button>
+      <button class="gm-row gm-pad hidden">調整鍵盤</button>
+      <button class="gm-row gm-title">回到標題</button>
     </div>
   </div>
 
@@ -116,7 +120,7 @@
     <div id="t-menu" class="hidden"><button id="t-new">新的開始</button><button id="t-cont">繼續旅程</button><button id="t-log">更新日誌</button></div>
     <div id="t-load" class="panel hidden"></div>
     <div id="t-notes" class="panel hidden"><h3>更新日誌</h3><div class="notes"></div><div class="bar"><button>返回</button></div></div>
-    <div class="t-foot"></div>
+    <div class="t-foot"><span id="t-version"></span><span>重制版作者：b站 FzuGalaxy</span></div>
   </div>
   <div id="brief" class="screen hidden">
     <div class="scroll">
