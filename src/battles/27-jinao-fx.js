@@ -9,6 +9,7 @@ import { PHOENIX } from './27-jinao.js';
 
 export default {
   look: { set: byRoom(zhuxianRooms) },
+  floorForAllUnits: true,   // Keep units placed over the abyss or walls at the chamber floor.
   sprites: [PHOENIX],
   async wayOn(E, l) {
     const { cam, wait, anim, actorOf, killAnim, tileCenter, vfx } = E;

@@ -196,7 +196,7 @@ export const CASTS = {
     await wait(300); vfx.shake(0.06, 0.15); await wait(450);
   },
   // 土行孫, who goes under the earth: he sinks into the ground and springs back out of it in a spray of soil; for the
-  // spells that ask him to stand (ctx.stand: 裂爆拳, 五氣朝元, 地裂天崩, the user's call) he hops and drives his fist into
+  // spells that ask him to stand (ctx.stand: 五氣朝元, 地裂天崩, the user's call) he hops and drives his fist into
   // the ground instead
   9: async (a, P, col, ctx) => {
     if (ctx && ctx.stand) {

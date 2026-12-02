@@ -129,10 +129,11 @@ export function lotusBloom(P) {   // two rings of petals round his feet, closed 
   vfx.timed(root, 1e9, () => {});
   const bloom = {
     open(k) { for (const p of petals) p.tilt.rotation.x = p.shut + (p.wide - p.shut) * k; },
-    scatter() {   // each petal tears loose outward and drifts away, turning and fading
+    scatter(scale = 1) {   // each petal tears loose outward and drifts away, turning and fading
       for (const p of petals) {
         const w = new THREE.Vector3(); p.m.getWorldPosition(w); const q = new THREE.Quaternion(); p.m.getWorldQuaternion(q);
         p.yaw.remove(p.tilt); p.tilt.remove(p.m); vfx.scene.add(p.m); p.m.position.copy(w); p.m.quaternion.copy(q);
+        p.m.scale.multiplyScalar(scale);
         const ang = p.yaw.rotation.y, sp = rand(1.2, 2.2), v = V(Math.sin(ang) * sp, rand(1.2, 2.2), Math.cos(ang) * sp), spin = V(rand(-6, 6), rand(-4, 4), rand(-6, 6)), life = rand(0.8, 1.1);
         p.m.material.alphaTest = 0; p.m.material.depthWrite = false;
         vfx.timed(p.m, life, (k, dt) => {
@@ -298,7 +299,7 @@ async function yangLevel(a, P) {
   const beam = vfx.ribbon({ col: [1, 0.72, 0.25], width: 0.06, n: 2, taper: 0, fade: 0.3 });
   const th0 = Math.atan2(toCam.z, toCam.x);
   await anim(0.75, k => {
-    const th = th0 + Math.sin(k * Math.PI * 2) * 1.1 * (1 - k * 0.3), d = 3.2;   // swept left and right across the field before him
+    const th = th0 + Math.sin(k * Math.PI * 2) * 1.1 * (1 - k * 0.3), d = 2.24;   // 30% shorter ground sweep
     const to = V(P.x + Math.cos(th) * d, 0, P.z + Math.sin(th) * d); to.y = effectH(to.x, to.z) + 0.05;
     beam.push(to); beam.push(brow());
     if (Math.random() < 0.7) vfx.spark(to.x + rand(-0.15, 0.15), to.y, to.z + rand(-0.15, 0.15), { vy: rand(0.6, 1.4), life: 0.6, size: rand(0.04, 0.07), r: 1, gg: 0.85, b: 0.45, shape: 0 });
@@ -388,7 +389,8 @@ async function nezhaLevel(a, P) {
   await anim(0.16, (k, dt = 1 / 60) => { T += dt; a.hover = 0.8 * (1 - k * k); sashAt(T, dt); });
   a.hover = 0;
   for (const s of sashes) s.fade(0.5);
-  lotus.scatter();
+  const petalScale = 0.7;
+  lotus.scatter(petalScale);
   const pink = [1, 0.58, 0.78];
   vfx.shake(0.14, 0.25);
   vfx.ring(P, pink, 2.2, 0.55, { intensity: 0.8 });
@@ -397,7 +399,7 @@ async function nezhaLevel(a, P) {
     const angle = i / 24 * Math.PI * 2, x = Math.cos(angle), z = Math.sin(angle), speed = rand(1.8, 3.3);
     vfx.smoke(P.x + x * 0.25, P.y + rand(0.12, 0.45), P.z + z * 0.25, {
       vx: x * speed, vz: z * speed, vy: rand(0.75, 1.65), g: 2.2, drag: 1.5, wob: 0.45,
-      life: rand(0.65, 1.05), size: rand(0.11, 0.18), r: 1, gg: rand(0.46, 0.8), b: rand(0.65, 0.9),
+      life: rand(0.65, 1.05), size: rand(0.11, 0.18) * petalScale, r: 1, gg: rand(0.46, 0.8), b: rand(0.65, 0.9),
       shape: 4, spin: rand(-1.2, 1.2), ph: rand(0, 1), floor: P.y + 0.03, settle: 0.2,
     });
   }
@@ -573,7 +575,7 @@ export function oxSeat(pose) {
 // chest)]: clouds of the five colours swirl in round his feet as the ground trembles; the divine ox charges in from the
 // side, kicking up dust, and he leaps onto its back; it rears with him, the five colours streaming up round them; it
 // stamps down, the ground shaking in a ring of dust and thrown stone; it melts into five-coloured mist and he lands in his
-// guard. He rides it [the user's call, 2026-11-21: riding, not walking]: sat still on its back, side on, his walk frame
+// regular walk pose. He rides it [the user's call, 2026-11-21: riding, not walking]: sat still on its back, side on, his walk frame
 // held; as it rears he draws his bow, and as it comes down and stands he looses the arrow out ahead
 const OX_RGB = OX_FIVE.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
 async function huangLevel(a, P) {
@@ -630,7 +632,7 @@ async function huangLevel(a, P) {
   for (let i = 0; i < 16; i++) { const t = i / 16 * 6.28, sp = rand(1.8, 2.6); vfx.smokePuff(P.x + Math.cos(t) * 0.7, P.y + 0.05, P.z + Math.sin(t) * 0.7, { vx: Math.cos(t) * sp, vz: Math.sin(t) * sp, vy: 0.2, drag: 2.5, life: 0.8, size: 0.18, size1: 0.5, tint: [0.66, 0.56, 0.42] }); }   // (from the hooves out: from one point they made a doughnut over the ox)
   vfx.burst(P.clone().setY(P.y + 0.1), { n: 22, speed: 3, cols: [[0.55, 0.45, 0.35], [0.42, 0.35, 0.27]], size: 0.06, life: 0.8, g: 6, up: 0.7, shape: 10 });
   await wait(450);
-  // 5. it melts into mist of the five colours, rising, and he comes down to the ground in his guard
+  // 5. it melts into mist of the five colours and he returns to his regular walk cycle
   const hs = a.lift;
   await anim(0.6, k => {
     ox.material.opacity = 1 - k; a.lift = hs * (1 - k * k);
@@ -638,15 +640,14 @@ async function huangLevel(a, P) {
       vfx.smokePuff(q.x, q.y, q.z, { vy: rand(1, 1.6), life: 0.6, size: 0.12, size1: 0.3, tint: c }); }   // (a few small ones rising off it: a cloud of them hid him a second)
   });
   drop(ox); a.lift = 0; delete a.u.still; dust(P, 1.2);
-  a.u.facing = 'down'; LV.guard(a);
+  a.u.facing = 'down'; a.act = null;
   await wait(500);
 }
 
 
 // ---------------------------------------------------------------- 姬發: the prince of Zhou, 鳳鳴岐山
-// the phoenix whose cry on Mount Qi foretold Zhou's rise is born out of his breast and spirals up round him trailing its
-// long tail and golden feathers, then soars away, a ring of gold spreading at his feet
-export function drawPhoenix(g, up) {
+// The phoenix from the omen on Mount Qi appears above 姬發, spreads its wings, and flies up to the right.
+export function drawPhoenix(g, up, phase = null) {
   // a 鳳 seen side on, facing right, 256x128 [the user's call: a finer bird]: a long S of a neck under a crest of three
   // curling plumes, a hooked beak; wings of layered feathers (a fan of broad primaries, gold to orange to a crimson edge,
   // coverts over their roots); a train of five streaming plumes, each ending in an eye of blue ringed with gold
@@ -660,7 +661,8 @@ export function drawPhoenix(g, up) {
   // the train: five plumes streaming back and down from the rump, each ending in an eye
   const R = [110, 66];
   [[-18, 0.0, 1.0], [-8, 0.5, 1.05], [2, 1.0, 0.95], [12, 1.5, 0.85], [22, 2.0, 0.75]].forEach(([dy, ph, len]) => {
-    const ex = R[0] - 100 * len, ey = R[1] + 18 + dy + Math.sin(ph + (up ? 0.6 : 0)) * 6;
+    const tailSwing = phase == null ? Math.sin(ph + (up ? 0.6 : 0)) : Math.sin(phase - 1.3 - ph * 0.3);
+    const ex = R[0] - 100 * len, ey = R[1] + 18 + dy + tailSwing * 6;
     const gr = g.createLinearGradient(R[0], R[1], ex, ey); gr.addColorStop(0, '#ffcf5a'); gr.addColorStop(0.6, '#ff7a2a'); gr.addColorStop(1, '#d42a1e');
     g.strokeStyle = gr; g.lineCap = 'round'; g.lineWidth = 3.2; g.beginPath(); g.moveTo(R[0], R[1]); g.bezierCurveTo(R[0] - 40, R[1] + dy * 0.3, ex + 40, ey - 18, ex, ey); g.stroke();
     g.lineWidth = 1; g.strokeStyle = 'rgba(255,190,90,0.7)'; for (let t = 0.3; t < 0.95; t += 0.09) { const x = R[0] + (ex - R[0]) * t, y = R[1] + (ey - R[1]) * t + Math.sin(t * 3) * 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 4, y - 5); g.moveTo(x, y); g.lineTo(x - 4, y + 5); g.stroke(); }   // barbs
@@ -670,9 +672,21 @@ export function drawPhoenix(g, up) {
   const wing = (back) => {   // a fan: broad primaries from the front (the longest) round to the back, coverts layered over their roots
     const sx = back ? 140 : 134, sy = back ? 55 : 60, N = 8, L = back ? 44 : 50;
     const [aF, aB] = up ? [-1.42, -2.55] : [1.2, 2.35];
-    for (let i = N - 1; i >= 0; i--) { const f = i / (N - 1), ang = aF + (aB - aF) * f, len = L * (1 - 0.42 * f), rx = sx - f * 24, ry = sy + f * 3;
-      feather(rx, ry, rx + Math.cos(ang) * len, ry + Math.sin(ang) * len, 6.5 - f * 2, (up ? -1 : 1) * 3); }
-    for (let i = N - 2; i >= 0; i--) { const f = i / (N - 2), ang = aF + (aB - aF) * f, len = L * 0.5 * (1 - 0.3 * f), rx = sx - f * 22, ry = sy + f * 3;   // the coverts
+    const beat = phase - (back ? 0.18 : 0), lift = Math.sin(beat), tuck = Math.max(0, Math.cos(beat));
+    const vane = (f, covert = false) => {
+      const len = covert ? L * 0.5 * (1 - 0.3 * f) : L * (1 - 0.42 * f);
+      if (phase == null) return [sx - f * (covert ? 22 : 24), sy + f * 3, aF + (aB - aF) * f, len];
+      // The shoulder leads each stroke. The tips lag, and the wrist folds in on the upstroke.
+      const tip = Math.sin(beat - 0.22 - 0.45 * f);
+      const rx = sx - f * 20 - (1 - f) * (9 + tuck * 6), ry = sy + f * 3 - lift * (1 - f) * (covert ? 9 : 15);
+      const ang = Math.PI + tip * (1.40 - 0.83 * f) + tuck * (0.26 * f - 0.22);
+      return [rx, ry, ang, len * (1 - tuck * (covert ? 0.10 : 0.25))];
+    };
+    for (let i = N - 1; i >= 0; i--) {
+      const f = i / (N - 1), [rx, ry, ang, len] = vane(f);
+      feather(rx, ry, rx + Math.cos(ang) * len, ry + Math.sin(ang) * len, 6.5 - f * 2, phase == null ? (up ? -1 : 1) * 3 : -lift * 5);
+    }
+    for (let i = N - 2; i >= 0; i--) { const [rx, ry, ang, len] = vane(i / (N - 2), true);
       const gr = g.createLinearGradient(rx, ry, rx + Math.cos(ang) * len, ry + Math.sin(ang) * len); gr.addColorStop(0, '#fff2b8'); gr.addColorStop(1, '#ffa634');
       g.fillStyle = gr; g.beginPath(); g.ellipse(rx + Math.cos(ang) * len * 0.5, ry + Math.sin(ang) * len * 0.5, len * 0.55, 6.5, ang, 0, 6.28); g.fill(); }
   };
@@ -694,41 +708,60 @@ export function drawPhoenix(g, up) {
   for (let i = 0; i < 9; i++) { const x = 120 + i * 4, y = 64 + Math.sin(i) * 3; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 3, y + 4, x + 1, y + 8); g.stroke(); }
   wing(false);
 }
+const PHOENIX_FLIGHT_COLS = 4;
+function phoenixFlightTex() {
+  const w = 256, h = 144, n = PHOENIX_FLIGHT_COLS;
+  const frame = document.createElement('canvas'); frame.width = w; frame.height = h;
+  const f = frame.getContext('2d');
+  return canvasTex(w * n, h * n, g => {
+    g.shadowColor = 'rgba(255,170,60,0.8)'; g.shadowBlur = 8;
+    for (let i = 0; i < n * n; i++) {
+      f.clearRect(0, 0, w, h);
+      f.save(); f.translate(0, 8); drawPhoenix(f, false, i / (n * n) * 2 * Math.PI); f.restore();
+      const x = (i % n) * w, y = Math.floor(i / n) * h;
+      g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.drawImage(frame, x, y); g.restore();
+    }
+  });
+}
 async function jifaLevel(a, P) {
-  const { right } = axes();
+  const { right, toCam } = axes();
   a.u.facing = 'down'; LV.cast(a, 0);
   vfx.decal(P, [1, 0.8, 0.4], 1.2, 3.4, { intensity: 0.4 });
-  const bird = card(once('phoenix', () => glowStrip(256, 128, 2, 'rgba(255,170,60,0.95)', (g, i) => drawPhoenix(g, i === 0))), 1.5, 0.75, { col: [1.2, 1.1, 1] });
+  const map = once('phoenixFlight', phoenixFlightTex).clone(), n = PHOENIX_FLIGHT_COLS;
+  map.needsUpdate = true; map.repeat.set(1 / n, 1 / n);
+  const flap = cycle => {
+    const frame = Math.floor((cycle % 1) * n * n);
+    map.offset.set((frame % n) / n, (n - 1 - Math.floor(frame / n)) / n);
+  };
+  const bird = card(map, 3, 3 * 144 / 256, { col: [1.2, 1.1, 1], order: 9 });
   const tails = [[1, 0.75, 0.25], [1, 0.35, 0.12]].map(col => vfx.ribbon({ col, width: 0.09, n: 30 }));
-  let prev = null;
-  // it is born out of his breast in a burst of gold, small, and spirals out and up round him as it grows
-  const chest = a.chest(), { toCam } = axes();
-  // its course, by the angle round him as seen on screen (0 in front, + to his right); it circles clockwise as we see it
-  const round = (f, r, y) => P.clone().addScaledVector(right, Math.sin(f) * r).addScaledVector(toCam, Math.cos(f) * r).setY(y);
-  vfx.flash([1, 0.85, 0.5], 0.15); vfx.light(chest, [1, 0.8, 0.4], 10, 0.6, 5);
-  vfx.burst(chest, { n: 24, speed: 1.6, cols: [[1, 1, 0.8], [1, 0.7, 0.25]], size: 0.05, life: 0.6, g: 0, shape: 0 });
-  const at = k => round(Math.PI / 4 + (1 - k) * Math.PI * 2.5, 0.12 + 1.0 * Math.min(1, k * 1.6) ** 0.8, chest.y + Math.sin(k * Math.PI) * 0.9 + Math.sin(k * 9) * 0.06);   // up round him and down again to his front right   // ends at his front right
-  await anim(1.8, (k, dt = 1 / 60) => {
-    const q = at(k); bird.position.copy(q); bird.scale.setScalar(0.3 + 0.7 * Math.min(1, k * 2.2));
-    const mv = prev ? q.clone().sub(prev) : V(1, 0, 0); prev = q;
-    face(bird, mv.dot(right) < 0 ? -1 : 1); bird.material.map.offset.x = (k * 9) % 1 < 0.5 ? 0 : 0.5; bird.material.opacity = Math.min(1, k * 10);
-    tails.forEach((t, j) => t.push(q.clone().add(V(0, -0.05 - j * 0.06, 0))));
-    if (Math.random() < dt * 14) vfx.smoke(q.x, q.y, q.z, { vy: -rand(0.3, 0.6), life: 1.8, size: 0.09, r: 1, gg: rand(0.7, 0.9), b: 0.35, a: 1, shape: 2, spin: rand(-1, 1), wob: 1, ph: rand(0, 6) });   // feathers drifting down
-    if (k > 0.45) LV.cast(a, 1);
+  const above = a.head().add(V(0, 0.65, 0)).addScaledVector(toCam, -0.28);
+  bird.position.copy(above); bird.material.opacity = 0;
+  vfx.flash([1, 0.85, 0.5], 0.15); vfx.light(above, [1, 0.8, 0.4], 10, 0.6, 5);
+  vfx.burst(above, { n: 24, speed: 1.6, cols: [[1, 1, 0.8], [1, 0.7, 0.25]], size: 0.05, life: 0.6, g: 0, shape: 0 });
+  await anim(0.8, k => {
+    const grow = ease(Math.min(1, k * 1.6));
+    bird.position.copy(above).add(V(0, 0.24 * grow, 0));
+    bird.scale.setScalar(0.25 + grow * 0.75);
+    bird.material.opacity = grow;
+    flap(0.84 + 0.41 * ease(k));
+    face(bird);
   });
-  // it soars away; a ring of gold spreads at his feet and light falls over him
-  // on round its course: from his front right it sweeps across before him and away up to the left, rising and fading,
-  // at the pace it came down at, evenly along the way (it slowed to a third at the bottom [the user's report])
-  const sweep = k => round(Math.PI / 4 - k * Math.PI * 1.15, 1.1 + k * 1.4, chest.y + k * 2.2);   // a long, wide sweep, climbing gently
-  const S = [0]; for (let i = 1; i <= 64; i++) S.push(S[i - 1] + sweep(i / 64).distanceTo(sweep((i - 1) / 64)));
-  const along = k => { const s = k * S[64]; let i = 1; while (i < 64 && S[i] < s) i++; return (i - 1 + (s - S[i - 1]) / (S[i] - S[i - 1] || 1)) / 64; };
-  const pace = at(1).distanceTo(at(0.995)) / (0.005 * 1.8), dur = S[64] / pace;
-  await anim(dur, k => {
-    const q = sweep(along(k)), mv = q.clone().sub(bird.position);
-    bird.position.copy(q); face(bird, mv.dot(right) < 0 ? -1 : 1); bird.material.map.offset.x = (k * dur * 3.75) % 1 < 0.5 ? 0 : 0.5;   // (wingbeats as before: 6 in 1.6 s)
-    bird.material.opacity = 1 - Math.max(0, k - 0.7) / 0.3; tails.forEach((t, j) => t.push(q.clone().add(V(0, -0.05 - j * 0.06, 0))));
+  LV.cast(a, 1);
+  const launch = bird.position.clone(), dur = 1.85;
+  await anim(dur, (k, dt) => {
+    const flight = k ** 1.35;
+    bird.position.copy(launch).addScaledVector(right, 4.8 * flight).addScaledVector(toCam, -0.65 * flight);
+    const beat = 0.25 + dur * (2.9 * k - 0.9 * k * k), lift = Math.sin(beat * Math.PI * 2);
+    bird.position.y += 3.5 * k ** 1.45 + 0.10 * (lift - 1) * Math.min(1, k * 9);
+    face(bird, 1, (0.32 + 0.06 * lift) * Math.min(1, k * 4));
+    flap(beat);
+    bird.material.opacity = 1 - Math.max(0, k - 0.72) / 0.28;
+    const q = bird.position;
+    tails.forEach((t, j) => t.push(q.clone().addScaledVector(right, -0.72).add(V(0, -0.08 - j * 0.08, 0))));
+    if (Math.random() < dt * 14) vfx.smoke(q.x, q.y, q.z, { vy: -rand(0.3, 0.6), life: 1.8, size: 0.09, r: 1, gg: rand(0.7, 0.9), b: 0.35, a: 1, shape: 2, spin: rand(-1, 1), wob: 1, ph: rand(0, 6) });
   });
-  tails.forEach(t => t.end()); drop(bird);
+  tails.forEach(t => t.end()); drop(bird); map.dispose(); bird.material.dispose();
   const crown = a.head().add(V(0, 0.25, 0));
   vfx.ring(P, [1, 0.85, 0.4], 0.8, 1, { intensity: 1.2 });   // a ring of gold spreading at his feet
   vfx.light(crown, [1, 0.85, 0.5], 10, 0.8, 5); vfx.burst(crown, { n: 22, speed: 1.4, cols: [[1, 1, 0.8], [1, 0.8, 0.35]], size: 0.05, life: 0.7, g: 0.6, shape: 0 });
@@ -1081,7 +1114,7 @@ export const LEVEL_POSE = {
   // his life back to his parents), the 風火輪 flare at his feet and lift him spinning in his red 混天綾, he flings the 乾坤圈
   // round the field and snatches it back, then lands in a burst of lotus petals
   p4: (a, P) => nezhaLevel(a, P),
-  // 姬發: 鳳鳴岐山, the phoenix of Zhou circles him (jifaLevel)
+  // 姬發: 鳳鳴岐山, the phoenix of Zhou appears above him and flies up to the right (jifaLevel)
   p5: spun([1, 0.2, 0.25], jifaLevel),
   // 雷震子: wind-and-thunder wings, a storm, a thunderclap through the earth (leiLevel)
   p6: spun([1, 1, 1], leiLevel),   // (white rings, not purple [the user's call])

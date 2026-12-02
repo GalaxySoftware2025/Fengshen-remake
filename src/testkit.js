@@ -164,7 +164,6 @@ export function arenaSetup() {
 }
 async function pgSelect() {          // wait for a hero to be clicked; a panel action returns null
   for (;;) {
-    ui.hint(R.players().length ? '點擊我方角色以行動' : '點擊左側「＋ 我方」加入角色');
     PG.popup = true;
     const ev = await input();
     if (ev.k === 'PG') { PG.popup = false; return null; }
@@ -173,7 +172,7 @@ async function pgSelect() {          // wait for a hero to be clicked; a panel a
     if (ev.k !== 'click') continue;
     const o = R.unitAt(...ev.t); PG.sel = o && o.side === 'player' ? o : null;
     if (o) ui.card(o);
-    if (PG.sel && !PG.sel.done) { PG.popup = false; ui.hint(''); return PG.sel; }
+    if (PG.sel && !PG.sel.done) { PG.popup = false; return PG.sel; }
   }
 }
 export async function pgLoop() {
@@ -191,7 +190,7 @@ export async function pgLoop() {
       G.active = null; ui.card(null);
       if (res && res.switch) next = res.switch; else if (res === 'acted') u.done = true;
     }
-    PG.endPhase = false; PG.sel = null; ui.hint('');
+    PG.endPhase = false; PG.sel = null;
     if (PG.enemiesAct) for (const e of R.turnOrder().filter(v => v.side === 'enemy')) {   // their phase, fastest first
       if (!e.alive || e.undying || !R.players().length) continue;
       await pgFlush(); G.active = e; await aiTurn(e); G.active = null; e.done = true; ui.card(null);

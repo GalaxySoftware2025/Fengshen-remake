@@ -1,5 +1,4 @@
-// The reimagined hero falls (samples, #...&deathfx; the game plays battle.js allyDeath, the original's fall): each hero's
-// own, sad and grand, from their look and their story, as the level-ups are [the user's call]. The camera keeps the
+// Each hero's death has its own animation, drawn from their look and story, as the level-ups are. The camera keeps the
 // player's angle and zoom (it only pans); the world's colour drains while the hero falls and comes back after. No
 // burst sound (the original's 0x806F as a body goes): a hero's fall is quiet but for the lament [the user's call].
 //   林雲 (cid 0)  the sword left standing: he drives his sword into the earth and kneels on it; the colour drains to a cold
@@ -13,7 +12,8 @@ import * as THREE from 'three';
 import { effectH, rand } from './world.js';
 import { world, vfx, cam, ui, anim, wait, V, actorOf, deathSpin, dieTex, activeMark, targetMark, tiles } from './battle.js';
 import { D } from './rules.js';
-import { jingle, sfx } from './audio.js';
+import { jingle, preload, sfx } from './audio.js';
+import { speed } from './speed.js';
 import { lotusBloom, lotusTex, clothStrip, canvasTex, once, glowStrip, limb, petalTex, houndTex, eyeTex, drawPhoenix, bannerTex, dragonHeadTex, leiFlapFrames } from './levelup.js';
 import { sheets as fireSheets } from './kit/fire.js';
 
@@ -197,7 +197,7 @@ async function nezha(u) {
   vfx.burst(P.clone().setY(P.y + 0.05), { n: 16, speed: 1.4, cols: [[0.7, 0.6, 0.5], [0.5, 0.42, 0.36]], size: 0.04, life: 0.5, g: 3, up: 0.5, shape: 1 }); vfx.shake(0.05, 0.2);
   try {
     // the world dims; the sash slips from his shoulders and the wind takes it
-    const sash = clothStrip({ col: [0.88, 0.08, 0.06], width: 0.11, n: 40 });
+    const sash = clothStrip({ col: [0.88, 0.08, 0.06], width: 0.11, n: 60 });
     const head = a.chest().add(V(0.05, 0.1, 0)), vel = V(0.45, 0.25, -0.05);
     let T = 0;
     await anim(1.6, (k, dt = 1 / 60) => {
@@ -425,25 +425,30 @@ function featherTex() { return canvasTex(32, 96, g => {
   g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(16, 4); g.lineTo(16, 94); g.stroke();
 }); }
 async function leiZhenzi(u) {
+  preload(0x0a);
   await fall(u, [0.58, 0.48, 0.22], async c => {
     const { P } = c, FT = once('feather', featherTex);
     let next = 0.4;
     await anim(2.0, (k, dt = 1 / 60) => { c.set(ease(k)); if ((next -= dt) < 0) { next = rand(0.5, 1.0); vfx.flash([0.7, 0.8, 1], 0.12 * k); } });
-    jingle(0x0a);
-    await wait(700);
+    await jingle(0x0a);
+    // Music plays at normal speed. Give the storm, hit and feather drift eight seconds after the lament starts.
+    const pace = speed() || 1;
+    await anim(1.6 * pace, (k, dt) => {
+      if ((next -= dt / pace) < 0) { next = rand(0.45, 0.75); vfx.flash([0.7, 0.8, 1], 0.12 + 0.16 * k); }
+    });
     // the strike
     vfx.bolt(P.clone().add(V(0.6, 9, -1)), c.head(0.4), [0.75, 0.85, 1], 0.45, { width: 0.12 }); vfx.flash([0.85, 0.9, 1], 0.5); vfx.shake(0.25, 0.4);
     vfx.light(c.head(0.5), [0.75, 0.85, 1], 30, 0.6, 7); vfx.ring(P, [0.7, 0.85, 1], 2.4, 0.5, { intensity: 0.9 });
     vfx.burst(c.head(0.4), { n: 40, speed: 4, cols: [[1, 1, 1], [0.7, 0.85, 1]], size: 0.05, life: 0.6, g: 3, shape: 1, flicker: 1 });
     // the feathers scatter
     const feather = () => { const m = pic(c, FT, 0.07, 0.2, { order: 9.5 }); m.position.copy(c.head(rand(0.2, 0.9))).add(V(rand(-0.3, 0.3), 0, rand(-0.1, 0.1)));
-      const v = V(rand(0.4, 1.6), rand(0.4, 1.4), rand(-0.3, 0.3)), sp = rand(-4, 4), life = rand(2.5, 3.5); let t = 0;
-      vfx.items.find(i => i.mesh === m).update = (k, dt) => { t += dt; v.y -= dt * 0.7; v.y = Math.max(v.y, -0.35); v.x += Math.sin(t * 2.4 + sp) * dt * 0.5; m.position.addScaledVector(v, dt); faceCam(m, Math.sin(t * 3 + sp) * 1.2); m.material.opacity = Math.max(0, 1 - Math.max(0, t - life + 1)); }; };
+      const v = V(rand(0.4, 1.6), rand(0.4, 1.4), rand(-0.3, 0.3)), sp = rand(-4, 4), life = rand(4.1, 5.5); let t = 0;
+      vfx.items.find(i => i.mesh === m).update = (k, dt) => { dt /= pace; t += dt; v.y -= dt * 0.7; v.y = Math.max(v.y, -0.35); v.x += Math.sin(t * 2.4 + sp) * dt * 0.5; m.position.addScaledVector(v, dt); faceCam(m, Math.sin(t * 3 + sp) * 1.2); m.material.opacity = Math.max(0, 1 - Math.max(0, t - life + 1)); }; };
     for (let i = 0; i < 36; i++) feather();
-    await anim(1.6, k => { c.a.fade = Math.max(0, 1 - k * 3); if (Math.random() < 0.5) feather(); });
+    await anim(2.6 * pace, (k, dt) => { c.a.fade = Math.max(0, 1 - k * 2.8); if (k < 0.45 && Math.random() < dt / pace * 25) feather(); });
     c.a.hidden = true;
-    await wait(800);
-    await colourBack(c, 1.6);
+    await wait(2000 * pace);
+    await colourBack(c, 1.8 * pace);
   }, { sat: 0.15, dark: 0.55 });
 }
 

@@ -19,10 +19,11 @@ export function hero(C, cid, lv, extra) {
 }
 
 export function defaultParty(C, B) {
+  if (B.fixedParty) return B.fixedParty;
   const snap = globalThis.PARTIES && globalThis.PARTIES[B.n];
   if (snap) return snap.map(r => hero(C, r.cid, r.lv, { exp: r.exp, items: r.items.slice(), spells: r.spells.slice() }));
   const avg = B.enemies.reduce((s, e) => s + e.lv, 0) / Math.max(1, B.enemies.length);
-  return C.heroes.filter(h => B.party.forced.includes(h.cid) || (JOIN_AT[h.cid] <= B.n && !B.party.unavailable.includes(h.cid)))
+  return C.heroes.filter(h => B.party.forced.includes(h.cid) || (JOIN_AT[h.cid] <= (B.after ?? B.n) && !B.party.unavailable.includes(h.cid)))
     .map(h => hero(C, h.cid, Math.max(h.lv, Math.min(99, Math.round(avg) - 1))));
 }
 

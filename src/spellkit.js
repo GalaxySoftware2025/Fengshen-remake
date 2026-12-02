@@ -78,6 +78,27 @@ export const shotAt = (ctx, s, p, o) => ctx.until(s).then(() => ctx.cam.shot(typ
 // the shot's yaw (from the player's own) that puts the camera on from's side of to, looking across it, at most lim round
 export function yawToward(ctx, from, to, lim = 0.9) { let d = Math.atan2(from.x - to.x, from.z - to.z) - ctx.cam.user.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.max(-lim, Math.min(lim, d)); }
 export const ticker = (v, life, fn, onEnd) => v.timed(new THREE.Object3D(), life, fn, onEnd);   // per-frame callback for a while
+// Lingering charge splits above the impact and grounds itself along two angular branches.
+export function lightningAftershock(v, at, col, { life, height, spread, width }) {
+  const root = at.clone().add(V(0, 0.08, 0)), yaw = rand(0, Math.PI * 2);
+  let next = 0;
+  ticker(v, life, (k, dt, t) => {
+    if (k >= 1 || t < next) return;
+    next = t + 0.15;
+    const strength = 1 - k * 0.65, angle = yaw + Math.sin(t * 8) * 0.36;
+    const lean = spread * strength * 0.25;
+    const top = root.clone().add(V(Math.cos(angle) * lean, height * strength, Math.sin(angle) * lean));
+    const fork = root.clone().lerp(top, 0.58);
+    const stroke = width * strength;
+    v.bolt(top, root, col, 0.18, { width: stroke, jag: 4.5 * stroke });
+    for (const side of [-1, 1]) {
+      const direction = angle + side * 2.1, reach = spread * strength * (side > 0 ? 1 : 0.7);
+      const end = root.clone().add(V(Math.cos(direction) * reach, 0, Math.sin(direction) * reach));
+      end.y = effectH(end.x, end.z) + 0.08;
+      v.bolt(fork, end, col, 0.14, { width: stroke * 0.58, jag: 3.2 * stroke });
+    }
+  });
+}
 export const facing = (a, b) => b.clone().sub(a).setY(0).normalize();
 export const yawOf = d => Math.atan2(d.x, d.z);
 // shader for swirling energy surfaces (tornado, water column): streaks scrolling around and up an open cylinder. The

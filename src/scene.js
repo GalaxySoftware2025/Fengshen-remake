@@ -5,10 +5,11 @@
 // Space plays at 4x, Esc skips to the end of the part. Court scenes (only 紂王's court speaking) get the cutaway look.
 import * as THREE from 'three';
 import * as R from './rules.js';
-import { spriteKey, FLYING_FOES, FLOATERS, LYING } from './sprites.js';
+import { spriteKey, storySpriteKey, FLYING_FOES, FLOATERS, LYING } from './sprites.js';
 import { emoteTexture, FRAMES as EMOTE_FRAMES } from './emotes.js';
 import { registerSets, setFor, dress } from './sets.js';
 import REMADE from './remake/index.js';
+import { loadExtraSets } from './extra-content.js';
 import * as Audio from './audio.js';
 import * as Keys from './keys.js';
 import { speed } from './speed.js';
@@ -16,6 +17,7 @@ import { soften, pinned, camOf, paceMs, at, offFade, mapKeyOf, parked as parkedO
 import * as CUT from './cutfx.js';
 import { tabletOf, recolor } from './tablets.js';
 import * as Tex from './kit/tex.js';
+import { authoredScene, battleWorldKey, extraScene, mapWorldKey, placeholderScene, reimaginedMap } from './rounds.js';
 registerSets(REMADE);
 const { G } = R;
 const $ = id => document.getElementById(id);
@@ -34,6 +36,10 @@ const GROWN = new Set(['0edf20']), GROW_F = 9;
 
 function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error(src)); document.head.appendChild(s); }); }
 export async function sceneData(tag) {
+  const authored = authoredScene(tag);
+  if (authored) return (await authored.load()).default;
+  const extra = extraScene(tag);
+  if (extra) return placeholderScene(extra);
   if (!(globalThis.SCENES && globalThis.SCENES[tag])) await loadScript('data/scenes/' + tag + '.js');
   return globalThis.SCENES[tag];
 }
@@ -107,15 +113,14 @@ function tossSprite(scene, name, tag) {
   s.scale.set(0.5, 0.5, 1); s.renderOrder = 7; scene.add(s); return s;
 }
 // a scene map as the world: a stand-in battle with the map's size and terrain, no units
-async function showMap(E, S, key, court) {
+async function showMap(E, S, key, court, set, plan) {
   const m = S.maps[key];
   R.loadBattle({ n: 'scene', scene: S.tag, name: '', chapter: S.chapter, mapW: m.w, mapH: m.h, terrain: m.terrain, deploy: [[0, 0]], enemies: [], win: [], lose: [], party: { deployMax: 0, forced: [], unavailable: [], joins: [] }, intro: [], outro: [] }, [], {});
   const sprites = new Set();
-  for (const tr of Object.values(S.actors)) for (const p of tr) if (p[3]) sprites.add(spriteKey(parseInt(p[3], 16)));
-  const set = setFor(key); view = set ? set.view || SET_VIEW : VIEW;   // (a set may frame itself: the world map fills the view as the original's screen)
-  if (set) await Tex.prepaint(Tex.planOf('map:' + key));   // (its shared textures painted side by side off the main thread: src/kit/tex.js)
-  await E.loadWorld({ look: set ? { set } : { mapSD: 'assets/maps/' + key + '.png' }, sprites: [...sprites] });
-  if (set) { await dress(E, set); Tex.learn('map:' + key); }
+  for (const tr of Object.values(S.actors)) for (const p of tr) if (p[3]) sprites.add(storySpriteKey(p[3]));
+  view = set ? set.view || SET_VIEW : VIEW;   // (a set may frame itself: the world map fills the view as the original's screen)
+  await E.loadWorld({ look: set ? { set } : { mapSD: 'assets/maps/' + key + '.png' }, sprites: [...sprites] }, undefined, false, set ? plan : undefined);
+  if (set) { await dress(E, set); Tex.learn(plan); }
   if (court) E.world.grade.uniforms.uSat.value = set ? 0.98 : 0.85;      // 紂王's court: colour a little drained, and a letterbox
   E.vfx.screen.barsTarget = court ? 0.55 : 0;
   E.world.camera.fov = view.fov; E.world.camera.updateProjectionMatrix();
@@ -127,6 +132,7 @@ async function showMap(E, S, key, court) {
 const WINGED = '061a72';   // 雷震子's sheet
 function warm(E) {
   const W = E.world, off = [];
+  if (Tex.compactWorld(W.textureKey)) { W.render(); return; }
   W.scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; off.push(o); } });
   W.render(); for (const o of off) o.frustumCulled = true;
 }
@@ -143,6 +149,10 @@ let recordPosition = null;
 export const sceneRecord = () => recordPosition?.();
 export async function play(E, tag, part, hooks, resume = null) {
   const S = await sceneData(tag);
+  const round = hooks?.round;
+  const useExtraSets = round === 2 && (S.authored || Object.keys(S.maps).some(key => reimaginedMap(key, round)));
+  const extraSets = useExtraSets ? (await loadExtraSets()).default : null;
+  const mapSet = key => extraSets?.[key] || setFor(key);
   const bi = S.events.findIndex(e => e.kind === 'battle');
   let seek = resume?.frame ?? (Number.isFinite(seekAt) && (part !== 'outro' || (bi >= 0 && seekAt > S.events[bi].f)) ? seekAt : null), lit = false; seekAt = NaN;
   let t0 = 0, evs = S.events;
@@ -164,9 +174,20 @@ export async function play(E, tag, part, hooks, resume = null) {
   if (part === 'intro') mapKey = null;
   const units = new Map();      // actor slot -> unit
   const slotActor = slot => { const a = units.get(String(slot)); return a ? E.actors.get(a.u) || null : null; };   // (src/cutfx.js: the actor in a slot)
-  const cams = soften(S.camera, 3, 8);
+  const cams = S.authored ? S.camera : soften(S.camera, 3, 8);
   const camAt = camOf(S), loads = S.events.filter(e => e.kind === 'map' || e.kind === 'descent').map(e => e.f);
   let groupEv = null, group = [];   // (op 44 / 49: a balloon over each of a run of units)
+  function showGroup(event, elapsed) {
+    const shown = event.slots.map(slotActor).filter(a => a && !a.hidden && a.root.visible);
+    while (group.length < shown.length) group.push(emoteSprite(E.world.scene));
+    const pop = Math.min(1, elapsed / 9), sc = 0.8 * (pop < 1 ? 0.55 + 0.45 * Math.sin(pop * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) : 1);
+    group.forEach((g, i) => {
+      const a = shown[i]; g.visible = !!a; if (!a) return;
+      const H = a.head();
+      g.position.set(H.x + 0.5, H.y + 0.8, H.z); g.scale.set(sc, sc, 1);
+      g.material.map.offset.x = event.frame / EMOTE_FRAMES;
+    });
+  }
   let t = t0, fast = false, skip = false, emote = null, emoteEv = null, worldReady = false, fresh = false, toss = null, tossEv = null, rollEv = null;
   let frameFix = 0, camFast = false;   // cells the camera moves south (+) or north to keep a line's speaker clear of the dialogue box and the top edge
   const appearing = new Map();   // slot -> a fade-in in progress (the original flickers the sprite on)
@@ -192,26 +213,27 @@ export async function play(E, tag, part, hooks, resume = null) {
   // the world after this one: the next map this part loads, else (an intro) its battle's set, painted ahead while this one plays
   const nextWorld = () => {   // (an intro ends at its battle: the battle's set, not the outro's map after it)
     const e = evs.find(x => x.f > t && (x.kind === 'map' || x.kind === 'descent' || (part === 'intro' && x.kind === 'battle')));
-    return e && e.kind !== 'battle' ? 'map:' + e.map : part === 'intro' && S.battle ? 'battle:' + S.battle : null;
+    return e && e.kind !== 'battle' ? mapWorldKey(e.map, round) : part === 'intro' && S.battle ? battleWorldKey(S.battle, round) : null;
   };
   const setMap = async (key, cut, white) => {
-    const t0 = performance.now(), painted = setFor(key) ? Tex.prepaint(Tex.planOf('map:' + key)) : null;   // (under way while the screen goes dark)
+    const t0 = performance.now(), plan = mapWorldKey(key, round), set = mapSet(key);
+    const painted = set && !Tex.compactWorld(plan) ? Tex.prepaint(plan) : null;   // (under way while the screen goes dark)
     await fade(1, white ? 0 : 0.25, white);   // (from white: at once, as the original's palette turns white)
     await painted; const t1 = performance.now();
     units.clear(); emote = null; groupEv = null; group = []; toss = null; tossEv = null; props.clear(); lineProp = null; rollEv = null; clearRoll();
-    await showMap(E, S, key, !cut && isCourt(S, t)); worldReady = !cut; fresh = true;
+    await showMap(E, S, key, !cut && isCourt(S, t), set, plan); worldReady = !cut; fresh = true;
     if (window.__qa) (window.__qa.builds ||= []).push({ key, at: t0, painting: t1 - t0, building: performance.now() - t1 });   // (tools/qa/xfade.js)
     if (window.__remake) { window.__remake.world = 'map:' + key; window.__remake.mapAt = t; }
     for (const [slot, tr] of Object.entries(S.actors)) {
       const u = { side: 'npc', name: '', sprite: 'p0', x: 0, y: 0, facing: 'down', alive: true, status: { sleep: 0, seal: 0, poison: 0 }, buf: {}, hp: 1, mhp: 1, mp: 0, mmp: 0, done: false, slot };
       const sk = strikes.find(e => e.slot === slot); if (sk) u.atkType = sk.type;   // its action frames of the attack type it strikes with
-      units.set(slot, { u, tr: soften(pinned(S, slot, tr), 24, 5, camAt, loads) });
+      units.set(slot, { u, tr: S.authored ? tr : soften(pinned(S, slot, tr), 24, 5, camAt, loads) });
     }
     if (window.__remake) window.__remake.tracks = Object.fromEntries([...units].map(([k, a]) => [k, a.tr]));   // what is shown (src/qa.js)
     G.units = []; E.syncActors();
     if (!cut) pose(true);
-    const nx = nextWorld(); if (nx) Tex.prepaint(Tex.planOf(nx), true);
-    else if (hooks && hooks.after) hooks.after().then(k => { if (k) Tex.prepaint(Tex.planOf(k), true); });   // (the last map of the part: the next scene's first)
+    const nx = nextWorld(); if (nx) Tex.prepaint(nx, true);
+    else if (hooks && hooks.after) hooks.after().then(k => Tex.prepaint(k, true));   // (the last map of the part: the next scene's first)
   };
   const clock = () => new Promise(r => { const t1 = performance.now(); requestAnimationFrame(() => r(Math.min(0.1, (performance.now() - t1) / 1000) * (fast ? 4 : 1) * speed())); });   // (speed: the player's pick, src/speed.js)
   const strike = (e, act, t, snap) => {
@@ -224,7 +246,7 @@ export async function play(E, tag, part, hooks, resume = null) {
         let k = 0; const step = dt => { k = Math.min(1, k + dt / 0.12); r.push(c.clone().add(side.clone().multiplyScalar(0.55 - k * 1.1)).add(new THREE.Vector3(0, Math.sin(k * Math.PI) * 0.3, 0))); if (k >= 1) { r.end(); E.world.updaters.splice(E.world.updaters.indexOf(step), 1); } }; E.world.updaters.push(step); }
     }
     if (!struck.has(e) && t >= e.hit) {   // the blow lands: the set acts it out (the sound is the scene's own event at this frame)
-      struck.add(e); const set = worldReady && setFor(mapKeyOf(S, t));
+      struck.add(e); const set = worldReady && mapSet(mapKeyOf(S, t));
       if (set && set.strike) set.strike(E, at.x, at.z, quiet);
       else if (!quiet) E.vfx.burst(at.clone().setY(at.y + 0.6), { n: 20, speed: 2.5, cols: [[1, 0.95, 0.7], [1, 1, 1]], size: 0.04, life: 0.5 });
     }
@@ -234,7 +256,7 @@ export async function play(E, tag, part, hooks, resume = null) {
   const pose = snap => {
     if (window.__remake) window.__remake.sceneT = { tag, t };   // the original frame now shown (src/qa.js checks actors against it)
     atLabel.textContent = 'scene=' + tag + ' at=' + Math.round(t) + (mapKeyOf(S, t) ? '  map ' + mapKeyOf(S, t) : '');   // where we are, for #scene=…&at=…
-    const set = worldReady && setFor(mapKeyOf(S, t)), stand = set && set.standIn;
+    const set = worldReady && mapSet(mapKeyOf(S, t)), stand = set && set.standIn;
     for (const [slot, a] of units) {
       const tr = a.tr; let i = 0; while (i + 1 < tr.length && tr[i + 1][0] <= t) i++;
       const ls = lineShow && lineShow[slot], last = ls && tr.filter(r => r[0] <= t && r.length > 3).pop();   // (shown for the line in the sheet it last wore)
@@ -243,7 +265,7 @@ export async function play(E, tag, part, hooks, resume = null) {
       const mk = mapKeyOf(S, t), mm = mk && S.maps[mk];
       const parked = vis && parkedOff(p[1], p[2], mm);   // (scene 3's 綠盔士 waits at x -128)   // put off the map by the script, out of the original's sight: never in ours (our view is wider)
       if (!vis || parked) { if (act) { act.hidden = true; act.root.visible = false; } if (a.standGfx && stand && stand.hide) { stand.hide(E, a.standGfx); a.standGfx = null; } continue; }   // a set's stand-in goes when its sprite does   // at once: the next frame may be a fade's first
-      const key = spriteKey(parseInt(p[3], 16));
+      const key = storySpriteKey(p[3]);
       if (!act || a.u.sprite !== key) {
         if (act) { act.dispose(E.world.scene); E.actors.delete(a.u); }
         a.u.sprite = key; if (!G.units.includes(a.u)) G.units.push(a.u); E.syncActors(); act = E.actors.get(a.u);
@@ -277,6 +299,22 @@ export async function play(E, tag, part, hooks, resume = null) {
       const wx = x / 32 + 0.5, wz = y / 32 + 0.5, P = E.tileCenter(wx - 0.5, wz - 0.5);
       if (FLOATERS.has(p[3])) { act.floatY = Math.max(P.y, act.floatY ?? P.y); P.y = act.floatY; }   // (a spirit floating off: never down onto lower ground)
       act.pos.set(wx, P.y, wz); act.off.set(0, 0);
+      const fall = S.falls?.[slot];
+      if (fall && t >= fall.frames[0][0]) {
+        const end = fall.frames.at(-1)[0];
+        let i = 0;
+        while (i + 1 < fall.frames.length && fall.frames[i + 1][0] <= t) i++;
+        const [f, , height, roll, cel] = fall.frames[i];
+        const [next, , nextHeight, nextRoll] = fall.frames[i + 1] ?? fall.frames[i];
+        const mix = next > f ? (t - f) / (next - f) : 0;
+        const edgeY = E.tileCenter(fall.edge[0] - 0.5, fall.edge[1] - 0.5).y;
+        // Keep the rotation centred on the airborne sprite as the ground under it drops away.
+        (act.centre ??= new THREE.Vector3()).set(wx, edgeY + THREE.MathUtils.lerp(height, nextHeight, mix), wz);
+        act.spin = THREE.MathUtils.lerp(roll, nextRoll, mix);
+        act.fade *= 1 - THREE.MathUtils.clamp((t - fall.fadeFrom) / (end - fall.fadeFrom), 0, 1);
+        act.walking = false;
+        a.u.still = cel;
+      }
       const st = set && set.seat && set.seat(wx, wz); if (st) { act.pos.y = st.y; act.off.set(0, st.z - wz); }   // a remade set's seat (崇侯虎's throne): the sitter up on it, in front of its back
       if ((FLYING_FOES.has(p[3]) || FLOATERS.has(p[3])) && !act.over) { act.over = true; for (const m of [act.mesh, act.big]) { m.material.depthTest = false; m.renderOrder = 6.5; } }   // a flying enemy over the scenery, as in battle (battle.js syncActors)
       if (p[3] === WINGED) {   // 雷震子 held in the air only while he is on someone (scene 15 f1951-2077: he hangs on 文王 before taking him up, so our tilted view keeps the gap the original shows, the user); otherwise on the ground with the rest [the user's report: he stood higher than the others in many scenes]
@@ -315,12 +353,7 @@ export async function play(E, tag, part, hooks, resume = null) {
       else { const P = E.tileCenter((emoteEv.x + 16) / 32 - 0.5, (emoteEv.y + 16) / 32 - 0.5); emote.position.set(P.x, P.y + 1.1, P.z); }
     }
     // the run of balloons (op 44 / 49): each over its unit's head, as the single one, popping up together
-    if (groupEv && worldReady) {
-      const shown = groupEv.slots.map(s => slotActor(s)).filter(a => a && !a.hidden && a.root.visible);
-      while (group.length < shown.length) group.push(emoteSprite(E.world.scene));
-      const pop = Math.min(1, (t - groupEv.f) / 9), sc = 0.8 * (pop < 1 ? 0.55 + 0.45 * Math.sin(pop * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) : 1);
-      group.forEach((g, i) => { const a = shown[i]; g.visible = !!a; if (!a) return; const H = a.head(); g.position.set(H.x + 0.5, H.y + 0.8, H.z); g.scale.set(sc, sc, 1); g.material.map.offset.x = groupEv.frame / EMOTE_FRAMES; });
-    }
+    if (groupEv && worldReady) showGroup(groupEv, t - groupEv.f);
     if (window.__remake) window.__remake.propsOn = [];
     for (const e of propEvs) {
       const on = worldReady && propsPassed.has(e) && t >= e.f && t < e.until && mapKeyOf(S, e.f) === mapKeyOf(S, t);
@@ -368,14 +401,14 @@ export async function play(E, tag, part, hooks, resume = null) {
           else if (e.kind === 'emotesOff') { groupEv = null; for (const g of group) g.visible = false; }
           else if (e.kind === 'roll') rollEv = e;
           else if (e.kind === 'toss' && worldReady && e.path[e.path.length - 1][0] >= seek) tossEv = e;   // still in the air at the seek frame
-          else if (e.kind === 'cell' && worldReady && setFor(mapKeyOf(S, e.f))) setFor(mapKeyOf(S, e.f)).cell?.(E, e.x, e.y, e.block);
+          else if (e.kind === 'cell' && worldReady && mapSet(mapKeyOf(S, e.f))) mapSet(mapKeyOf(S, e.f)).cell?.(E, e.x, e.y, e.block);
           else if (e.kind === 'cell' && worldReady && S.atlas[mapKeyOf(S, e.f)]) await E.world.paintCell(e.x, e.y, 'assets/maps/' + mapKeyOf(S, e.f) + '-blocks.png', S.atlas[mapKeyOf(S, e.f)].indexOf(e.block));
           else if (e.kind === 'join' && !resume && hooks && hooks.join) hooks.join(e.cid);
           else if (e.kind === 'summon' && !resume && hooks && hooks.summon) hooks.summon(e.spell);
           // @qa scene:42 scene:54
           else if (e.kind === 'gift' && !resume && hooks && hooks.gift) hooks.gift(e);
           else if (e.kind === 'native' && worldReady && CUT[e.name]) CUT[e.name](E, e, () => t, slotActor);   // (one still running at the seek frame shows its state there)
-          else if (e.kind === 'native' && worldReady) setFor(mapKeyOf(S, e.f))?.native?.(E, e, () => t);   // the set shows the state at the seek frame
+          else if (e.kind === 'native' && worldReady) mapSet(mapKeyOf(S, e.f))?.native?.(E, e, () => t);   // the set shows the state at the seek frame
           else if (e.kind === 'battle') { ei--; seek = null; }   // past the first part: the battle comes as usual
           continue;
         }
@@ -410,6 +443,15 @@ export async function play(E, tag, part, hooks, resume = null) {
           if (window.__remake) window.__remake.say = { tag, f: e.f, who: e.who, actor: e.actor, n: (window.__remake.say && window.__remake.say.tag === tag ? window.__remake.say.n : 0) + 1 };
           if (window.__qa) window.__qa.shown.push({ t: performance.now(), kind: 'say' });
           await E.ui.say(e.text, e.who || null);
+          if (e.afterEmote && worldReady && !skip) {
+            // Hold the shot between lines. A save during the reaction resumes with the next event.
+            pending = null;
+            const reaction = e.afterEmote;
+            for (let elapsed = 0; elapsed < reaction.duration && !skip; elapsed += (await clock()) * 60)
+              showGroup(reaction, elapsed);
+            for (const g of group) g.visible = false;
+            if (groupEv && !skip) showGroup(groupEv, t - groupEv.f);
+          }
           lineFace = null; if (lineShow) { lineShow = null; pose(); }   // (gone again with the line)
           if (e.until != null) t = Math.max(t, e.until);   // a line inside a cut, up till the press that ends it (scene 65's cheer): on from there
           if (lineProp) lineProp.visible = false;
@@ -428,7 +470,7 @@ export async function play(E, tag, part, hooks, resume = null) {
         else if (e.kind === 'emotesOff') { groupEv = null; for (const g of group) g.visible = false; }
         else if (e.kind === 'roll') rollEv = e;   // narration rolled up over the panning world map (drawRoll)
         else if (e.kind === 'toss' && worldReady && !skip) tossEv = e;
-        else if (e.kind === 'cell' && worldReady && setFor(mapKeyOf(S, e.f))) { const st = setFor(mapKeyOf(S, e.f)); if (st.cell) st.cell(E, e.x, e.y, e.block); }   // a remade set acts the change out (a door opens)
+        else if (e.kind === 'cell' && worldReady && mapSet(mapKeyOf(S, e.f))) mapSet(mapKeyOf(S, e.f)).cell?.(E, e.x, e.y, e.block);   // a remade set acts the change out (a door opens)
         else if (e.kind === 'cell' && worldReady && S.atlas[mapKeyOf(S, e.f)]) await E.world.paintCell(e.x, e.y, 'assets/maps/' + mapKeyOf(S, e.f) + '-blocks.png', S.atlas[mapKeyOf(S, e.f)].indexOf(e.block));
         else if (e.kind === 'join' && hooks && hooks.join) hooks.join(e.cid);
         else if (e.kind === 'summon') {   // [0x0EDD80: a box, its sound 0x8061, then waits for a button]
@@ -454,7 +496,7 @@ export async function play(E, tag, part, hooks, resume = null) {
         else if (e.kind === 'hold' && !skip) await new Promise(res => { let tm = null; const go = () => { clearTimeout(tm); window.removeEventListener('click', go); window.removeEventListener('keydown', key); res(); }; const key = k => { if (['ok', 'fast', 'cancel', 'skip'].some(a => Keys.is(k, a))) go(); }; window.addEventListener('click', go); window.addEventListener('keydown', key); tm = setTimeout(go, 15000); });   // the epilogue's last page held (the original: 0x7FFF frames, then the reset): until a click, or 15 s
         else if (e.kind === 'native' && e.name === 'flash') E.vfx.flash([1, 0.97, 0.9], 0.85);   // a native cut's palette flash to white and back (scene 43 f1438)
         else if (e.kind === 'native' && worldReady && CUT[e.name]) CUT[e.name](E, e, () => t, slotActor);   // a native cut the player acts out (src/cutfx.js: scene 42's wisp, scene 43's slash)
-        else if (e.kind === 'native' && worldReady) setFor(mapKeyOf(S, e.f))?.native?.(E, e, () => t);   // a native cut a remade set acts out (scene 6's bridge): it reads the scene clock
+        else if (e.kind === 'native' && worldReady) mapSet(mapKeyOf(S, e.f))?.native?.(E, e, () => t);   // a native cut a remade set acts out (scene 6's bridge): it reads the scene clock
         else if (e.kind === 'appear' && worldReady && !skip && !((units.get(e.slot) || {}).tr || { gone: [] }).gone.some(g => Math.abs(g - e.f) <= 12)) appearing.set(e.slot, { t0: e.f, dur: Math.max(20, e.dur || 30), burst: true });
         else if (e.kind === 'battle') { await fade(1, 0.4); heldSong = null; return 'battle'; }   // dark while the battle's world is built (the camp plays the battle's song)
       }
@@ -480,7 +522,7 @@ export async function play(E, tag, part, hooks, resume = null) {
     clearRoll();
     if (toss) { toss.parent && toss.parent.remove(toss); }
     for (const spr of props.values()) spr.parent && spr.parent.remove(spr); if (lineProp) lineProp.parent && lineProp.parent.remove(lineProp);
-    E.vfx.screen.barsTarget = 0; E.world.grade.uniforms.uSat.value = 1.08;
+    if (E.vfx) { E.vfx.screen.barsTarget = 0; E.world.grade.uniforms.uSat.value = 1.08; }
     E.world.camera.fov = 30; E.world.camera.updateProjectionMatrix();   // back to the battle lens
   }
 }

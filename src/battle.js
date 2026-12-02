@@ -3,7 +3,7 @@
 // module (E) so it can use the same camera, effects and animations.
 import * as THREE from 'three';
 import { World, groundH, rand, setLook, setEffectGround, preDraw } from './world.js';
-import { SpriteBank, Actor, VIEW } from './actors.js';
+import { SpriteBank, Actor, VIEW, MOVE_PREVIEW_SPEED } from './actors.js';
 import { LEVEL_POSE } from './levelup.js';
 import { SPELL_MOTIF, LEVEL_MOTIF } from './motifs.js';
 import { speed } from './speed.js';
@@ -22,6 +22,7 @@ import { callUp } from './callup.js';
 import { deathOf } from './deaths.js';
 import { dress } from './sets.js';
 import { downIndex } from './downcast.js';
+import { compactWorld, prepaint } from './kit/tex.js';
 const { D, G } = R;
 const AD = globalThis.ANIM_DATA;
 const $ = id => document.getElementById(id);
@@ -42,6 +43,7 @@ export const opts = { auto: /auto/.test(location.hash), rescue: /rescue/.test(lo
 opts.go = /[#&]go\b/.test(location.hash);   // a test start straight into round 1 (src/main.js single)
 opts.test = opts.arena || (/[#&]test\b/.test(location.hash) && /battle=\d+/.test(location.hash));
 opts.classicfall = /[#&]classicfall\b/.test(location.hash);   // the original's hero fall instead of each hero's own (src/deaths.js)
+opts.movePreview = /[#&]movepreview(?:&|$)/.test(location.hash);   // opt in to walking the hero while selecting a tile
 
 // tweens on game time (respects hit-stop and fast-forward)
 const tweens = [];
@@ -73,13 +75,17 @@ export class Cam {
   // a quarter turn round the map (keys.js Q / E) [the user's call, 2026-10-29; the battle kept one fixed angle before]: -1 Q, +1 E
   rotate(dir) { this.user.yaw += dir * Math.PI / 2; if (!this.inShot) this.goal.yaw = this.user.yaw; }
   snap() { this.turn = this.user.yaw; this.target.copy(this.goal.target); this.yaw = this.goal.yaw; this.pitch = this.goal.pitch; this.dist = this.goal.dist; }
-  update(dt, shake) {
+  update(dt, shake, panShake = false) {
     const k = 1 - Math.exp(-dt * this.speed);
     this.turn += (this.user.yaw - this.turn) * (1 - Math.exp(-dt * 5.5));
     this.target.lerp(this.goal.target, k); this.yaw += (this.goal.yaw - this.yaw) * k; this.pitch += (this.goal.pitch - this.pitch) * k; this.dist += (this.goal.dist - this.dist) * k;
     const c = Math.cos(this.pitch) * this.dist, look = this.target.clone().add(V(0, 0.55, 0));
     this.camera.position.set(look.x + Math.sin(this.yaw) * c, look.y + Math.sin(this.pitch) * this.dist, look.z + Math.cos(this.yaw) * c);
-    if (shake) this.camera.position.add(V(rand(-shake, shake), rand(-shake, shake), rand(-shake, shake)));
+    if (shake) {
+      const offset = V(rand(-shake, shake), rand(-shake, shake), rand(-shake, shake));
+      this.camera.position.add(offset);
+      if (panShake) look.add(offset);   // Translate the whole view on impact, including its centre.
+    }
     this.camera.lookAt(look);
   }
 }
@@ -182,11 +188,10 @@ const cellY = (x, y) => (G.terrain && G.terrain[y] && G.terrain[y][x] !== 0) ? (
 // a unit's feet (the ground at its middle, standAt; cellY, the cell's highest ground, put a cell at the foot of a ledge
 // at the ledge's top); on a blocked one the floor beside it a flier would stand on (floorY), or its square's height
 // while one is shown there (cellY)
-const levelY = (x, y) => !G.terrain || !G.terrain[y] || (blocked(x, y) && tiles && tiles.at && tiles.at.has(y * R.MAP_W + x)) ? cellY(x, y) : blocked(x, y) ? floorY(x, y) ?? cellY(x, y) : tileCenter(x, y).y;
-// a cell at that level, for the camera to follow the cursor to (tileCenter is the ground there: a void's far below the
-// play) [the user's report: the arrow keys dropped the view into battle 26's void]
+const levelY = (x, y) => !G.terrain || !G.terrain[y] || (blocked(x, y) && tiles && tiles.at && tiles.at.has(y * R.MAP_W + x)) ? cellY(x, y) : blocked(x, y) ? floorY(x, y) ?? cellY(x, y) : groundH(x + 0.5, y + 0.5);
+// The shared position for the cursor, path dots, target lock, and camera focus.
 // @qa battles
-const cellAt = (x, y) => { const p = tileCenter(x, y); p.y = levelY(x, y); return p; };
+const cellAt = (x, y) => V(x + 0.5, levelY(x, y), y + 0.5);
 // the play's level at a point, for the effects (world.js setEffectGround): the ground on an open cell, a blocked cell's
 // floor level (where its units stand: the void, a wall, a cliff) [the user's call: only the ground level is focused; an
 // animation over cells of other heights kept to the cell it was over: hidden in a wall's top, dropped into the abyss]
@@ -509,8 +514,13 @@ class Tiles {
   setCursor(x, y, quiet) { this.cur = x == null ? null : [x, y]; this.quiet = !!quiet; this.cursor.visible = this.marker.visible = x != null && !quiet; }   // quiet: keep the focus, hide the visuals (the target mark draws instead)
   setPath(path) {
     const m = new THREE.Matrix4(), pts = [];
-    if (path) for (let i = 0; i < path.length - 1; i++) { const a = tileCenter(...path[i]), b = tileCenter(...path[i + 1]); for (let k = 0; k < 3; k++) pts.push(a.clone().lerp(b, k / 3)); }
-    if (path && path.length) pts.push(tileCenter(...path[path.length - 1]));
+    if (path) {
+      const cells = path.map(cell => cellAt(...cell));
+      for (let i = 0; i < cells.length - 1; i++) {
+        for (let k = 0; k < 3; k++) pts.push(cells[i].clone().lerp(cells[i + 1], k / 3));
+      }
+      if (cells.length) pts.push(cells[cells.length - 1]);
+    }
     pts.slice(0, 40).forEach((p, i) => { m.makeTranslation(p.x, p.y + 0.12, p.z); this.dots.setMatrixAt(i, m); });
     this.dots.count = Math.min(40, pts.length); this.dots.instanceMatrix.needsUpdate = true;
   }
@@ -518,7 +528,7 @@ class Tiles {
   // a unit or a square in it)
   update(t) {
     this.mat.uniforms.uT.value = t;
-    if (this.cur) { const p = tileCenter(...this.cur); p.y = levelY(...this.cur); this.cursor.visible = !this.quiet; this.cursor.material.depthTest = !whole(...this.cur);   // (under a roof or a cliff's rock: drawn over it, as the flier)
+    if (this.cur) { const p = cellAt(...this.cur); this.cursor.visible = !this.quiet; this.cursor.material.depthTest = !whole(...this.cur);   // (under a roof or a cliff's rock: drawn over it, as the flier)
       this.cursor.position.set(p.x, p.y + 0.02, p.z); this.cursor.scale.setScalar(1 + Math.sin(t * 5) * 0.04); const u = R.unitAt(...this.cur); this.marker.visible = !this.quiet && (!u || u !== G.active); this.marker.position.set(p.x, p.y + (u ? 1.45 : 0.55) + Math.sin(t * 3) * 0.06, p.z); this.marker.rotation.y = t * 2; }
   }
 }
@@ -544,6 +554,7 @@ function arrowTex() {
   g.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
+const displayedCell = a => a.previewFacing ? [Math.floor(a.pos.x), Math.floor(a.pos.z)] : [a.u.x, a.u.y];
 class ActiveMark {
   constructor(scene) {
     // tile frame: a 1-texel outline with notched corners, drawn at 32px like the original tiles
@@ -566,7 +577,8 @@ class ActiveMark {
     this.frame.material.color.setRGB(...col); this.arrow.material.color.setRGB(...col, THREE.SRGBColorSpace);   // the arrow is untoned: its colour as written
     this.frame.material.opacity = 0.8 + Math.sin(t * 3) * 0.12;
     // the frame stays on the unit's tile; the arrow follows the sprite
-    const p = tileCenter(a.u.x, a.u.y);
+    const cell = displayedCell(a), p = standAt(a.u, ...cell);
+    this.frame.material.depthTest = !whole(...cell);
     this.frame.position.set(p.x - a.pos.x - a.off.x, p.y - a.pos.y + 0.04, p.z - a.pos.z - a.off.y); this.frame.visible = !a.walking;
     this.group.position.set(a.pos.x + a.off.x, a.pos.y, a.pos.z + a.off.y);
     this.arrow.visible = !a.act && !a.walking;
@@ -606,9 +618,10 @@ class TargetMark {
   release() { if (this.actor) { this.actor.flash = 0; this.actor = null; } }
   update(t) {
     if (!this.cell) return;
-    const p = tileCenter(...this.cell), k = Math.min(1, (t - this.t0) / 0.16), ease = 1 - (1 - k) * (1 - k);
+    const p = cellAt(...this.cell), k = Math.min(1, (t - this.t0) / 0.16), ease = 1 - (1 - k) * (1 - k);
     const spread = 0.25 + (1 - ease) * 0.45 + (k >= 1 ? (Math.floor(t * 3) % 2) * 0.035 : 0);   // snap in, then a two-step breathe
     this.group.visible = true; this.group.position.set(p.x, p.y + 0.075, p.z);
+    this.mat.depthTest = this.fill.material.depthTest = !whole(...this.cell);
     this.mat.color.setRGB(...this.col); this.mat.opacity = 0.35 + 0.65 * ease;
     this.corners.forEach((m, i) => { const a = -i * Math.PI / 2; m.position.set(-spread * Math.cos(a) - spread * Math.sin(a), 0, -spread * Math.cos(a) + spread * Math.sin(a)); });
     this.fill.material.color.setRGB(...this.col); this.fill.material.opacity = 0.22 + 0.1 * Math.sin(t * 6);
@@ -626,6 +639,7 @@ export let tiles, activeMark, targetMark;
 
 // ---------------------------------------------------------------- input
 const queue = [], waiters = [];
+const heldDirections = new Set();
 export function push(ev) { if (waiters.length) waiters.shift()(ev); else { queue.push(ev); if (queue.length > 6) queue.shift(); } }
 // hover events replace each other in the queue so a busy frame never builds a backlog (or pushes clicks out)
 function pushHover(t) { const i = queue.findIndex(e => e.k === 'hover'); if (i >= 0) queue.splice(i, 1); push({ k: 'hover', t }); }
@@ -643,17 +657,23 @@ function opaqueAt(tex, uv) {
   const px = Math.floor(u * A.width), py = Math.floor((1 - v) * A.height);
   return px >= 0 && py >= 0 && px < A.width && py < A.height && A.data[(py * A.width + px) * 4 + 3] > 96;
 }
-function unitUnder() {
-  const ms = []; for (const a of actors.values()) { const u = a.u; if (!u.alive || u.away || !a.root.visible || (a.fade ?? 1) < 0.5 || !R.inMap(u.x, u.y)) continue; const m = a.big.visible ? a.big : a.mesh; m.userData.actor = a; ms.push(m); }
-  for (const h of ray.intersectObjects(ms, false)) if (h.uv && opaqueAt(h.object.material.map, h.uv)) return h.object.userData.actor.u;
+function unitUnder(hover) {
+  const ms = [];
+  for (const a of actors.values()) {
+    const u = a.u;
+    if (!u.alive || u.away || !a.root.visible || (a.fade ?? 1) < 0.5 || !R.inMap(u.x, u.y) || (hover && a.previewFacing)) continue;
+    const m = a.big.visible ? a.big : a.mesh;
+    m.userData.actor = a; ms.push(m);
+  }
+  for (const h of ray.intersectObjects(ms, false)) if (h.uv && opaqueAt(h.object.material.map, h.uv)) return h.object.userData.actor;
   return null;
 }
-function pick(ev) {
+function pick(ev, hover = false) {
   const r = world.renderer.domElement.getBoundingClientRect();
   mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, world.camera);
   const o = ray.ray.origin, d = ray.ray.direction; if (d.y >= -1e-4) return null;
-  const who = unitUnder(); if (who) return [who.x, who.y];   // a unit's body first, wherever its cell's square is drawn
+  const who = unitUnder(hover); if (who) return displayedCell(who);   // a click on the sprite uses its visible tile
   return rayCells(o, d, squareAt) || rayCells(o, d, levelAt);
 }
 // the cells under a ray in order from the camera, each asked where the ray comes down through it (hit(x, y, ta, tb,
@@ -710,7 +730,7 @@ export function setupInput() {
   window.addEventListener('pointermove', e => {
     if (Keys.menuLayer()) { drag = null; return; }
     if (drag) { const dx = e.clientX - drag.x; drag.moved += Math.abs(dx) + Math.abs(e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; }
-    const t = pick(e); if (t && (!hoverTile || t[0] !== hoverTile[0] || t[1] !== hoverTile[1])) { hoverTile = t; cursorTile = t; pushHover(t); }
+    const t = pick(e, true); if (t && (!hoverTile || t[0] !== hoverTile[0] || t[1] !== hoverTile[1])) { hoverTile = t; pushHover(t); }
   });
   window.addEventListener('pointerup', e => {
     if (Keys.menuLayer()) { drag = null; return; }
@@ -731,10 +751,16 @@ export function setupInput() {
       // screen-relative: rotate the key direction by the camera yaw, snapped to the grid
       const yaw = Math.round(cam.user.yaw / (Math.PI / 2)) * (Math.PI / 2), c = Math.cos(yaw), s = Math.sin(yaw);   // (the turn it is going to: a key pressed mid-turn)
       const gx = Math.round(dir[0] * c + dir[1] * s), gy = Math.round(-dir[0] * s + dir[1] * c);
-      push({ k: 'DIR', d: [gx, gy], raw: k });
+      const code = e.code || k;
+      heldDirections.add(code);
+      push({ k: 'DIR', d: [gx, gy], raw: k, code, repeat: e.repeat });
     }
   });
-  window.addEventListener('keyup', e => { if (Keys.is(e, 'fast')) timeScale = 1; });
+  window.addEventListener('keyup', e => {
+    if (Keys.is(e, 'fast')) timeScale = 1;
+    heldDirections.delete(e.code || Keys.dirOf(e));
+  });
+  window.addEventListener('blur', () => heldDirections.clear());
   document.addEventListener('click', () => { if (!Keys.menuLayer()) ui?.advance(); });
 }
 
@@ -773,7 +799,15 @@ async function joinHeroes(list) {
 // entered (the battle's look, FX.look, reads G.room), the units are put on their cells, the camera on the heroes; then
 // it comes up again [the ROM fades out and in, 0x1D5B8 / 0x1D8A0]
 export async function enterRoom(k, back) {
-  const f = $('fade'); f.style.transition = 'opacity 0.3s'; f.style.opacity = 1; await wait(320);
+  const f = $('fade');
+  f.style.background = '';
+  const fade = async (opacity, duration) => {
+    const from = +getComputedStyle(f).opacity;
+    f.style.transition = 'none';
+    f.style.opacity = opacity;
+    if (from !== opacity) await f.animate({ opacity: [from, opacity] }, { duration, easing: 'ease' }).finished;
+  };
+  await fade(1, 300);
   R.enterRoom(k, back);
   ready = false;
   for (const a of actors.values()) a.dispose(world.scene);
@@ -787,24 +821,29 @@ export async function enterRoom(k, back) {
   await bank.load([...new Set(G.units.map(u => u.sprite))]);
   syncActors(); for (const a of actors.values()) { placeActor(a); a.dissolve = a.u.alive ? 0 : 1; }
   if (FX.room) FX.room(E, k);
-  ready = true;
-  const lead = R.players()[0]; if (lead) { cam.release(tileCenter(lead.x, lead.y)); cam.snap(); }
+  const lead = R.players()[0]; if (lead) { cam.release(standAt(lead, lead.x, lead.y)); cam.snap(); }
   hudRound();
-  f.style.transition = 'opacity 0.4s'; f.style.opacity = 0; await wait(400);
+  // The canvas keeps its last picture during the rebuild. Reveal only after a frame of this room has drawn.
+  ready = true;
+  await new Promise(resolve => { world.afterRender = resolve; });
+  await fade(0, 400);
 }
 const roomArt = k => 'assets/battles/' + String(D.n).padStart(2, '0') + (k ? '/room-' + k : '/map') + '.png';
-// where a unit stands on a cell: the ground; a flier (a move type that may enter terrain 2) stands on whatever is there
-// instead, a roof, a wall or a cliff (battle 9's 雷震子 was drawn inside the temple hall, hidden under its roof)
+// A flier's move type can enter terrain 2.
 export const isFlier = u => { const c = D.costs && D.costs[u.moveType]; return !!(c && c[2] < 127); };
-// where a unit stands on a cell: its ground; a flier over a blocked cell on the floor level round it (floorY: what is there
-// fades, OBSTRUCT), or where none is near on top of what is there. On a cell one walks, a flier stands where the walkers
-// do, its square and cursor there: never on what overhangs it [the user's report, 2026-11-16: 哪吒 beside 張桂芳 in
-// battle 16 stood on the hall's eave, 1.6 over the yard; eaves, gates, crowns and rocks over open cells did the same in
-// 22 other battles, up to 4 up]
-export const standAt = (u, x, y) => { const p = tileCenter(x, y); if (isFlier(u) && blocked(x, y)) { const f = floorY(x, y); p.y = f != null ? f : Math.max(p.y, surfaceY(x, y), groundTop(x, y));
-  // nor over the void far below the play where no floor is within three cells (behind 西岐's hall wall, battle 28's 飛兵 at
-  // (20,2) stood 1.6 under the floor: the camera dived after it): the nearest floor's level
-  if (f == null && blocked(x, y)) { const n = nearFloor(x, y); if (n != null && p.y < n - 1) p.y = n; p.y = toGround(p.y); } } return p; };
+// On open cells, every unit uses the ground at the centre. On blocked cells, fliers and units
+// in floor-level sets use the neighbouring floor. This keeps units above the abyss in Battle 27.
+export function standAt(u, x, y) {
+  const p = tileCenter(x, y);
+  if (!blocked(x, y) || !(isFlier(u) || FX.floorForAllUnits)) return p;
+  const floor = floorY(x, y);
+  if (floor != null) { p.y = floor; return p; }
+  p.y = Math.max(p.y, surfaceY(x, y), groundTop(x, y));
+  const near = nearFloor(x, y);
+  if (near != null && p.y < near - 1) p.y = near;
+  p.y = toGround(p.y);
+  return p;
+}
 const NEAR = new Map();
 function nearFloor(x, y) {
   const k = x + ',' + y; if (NEAR.has(k)) return NEAR.get(k);
@@ -897,6 +936,7 @@ const FV = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] };
 // a walk along the path: corners rounded (a quarter curve through each turn), a short speed-up and slow-down at the ends,
 // the facing taken from the direction of travel. No hop per cell: the walk cycle carries the step.
 const STEP = 0.15, RAMP = 0.09;   // seconds per cell at full pace; seconds to reach it / to stop
+const walkFacing = (dx, dz) => Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'right' : 'left') : (dz > 0 ? 'down' : 'up');
 export async function walkActor(u, path) {
   const a = actorOf(u); if (path.length < 2) return;
   const P = path.map(c => standAt(u, ...c)), pts = [P[0]];
@@ -917,7 +957,7 @@ export async function walkActor(u, path) {
     const A = pts[seg - 1], B = pts[seg], f = L[seg] > L[seg - 1] ? (d - L[seg - 1]) / (L[seg] - L[seg - 1]) : 1;
     a.pos.copy(A).lerp(B, f);
     const dx = B.x - A.x, dz = B.z - A.z;
-    if (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) u.facing = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'right' : 'left') : (dz > 0 ? 'down' : 'up');
+    if (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) u.facing = walkFacing(dx, dz);
     cam.focus(a.pos);
   });
   a.walking = false; a.route = null; [u.x, u.y] = path[path.length - 1]; placeActor(a);
@@ -928,7 +968,19 @@ export function project(p) { const v = _pv.copy(p).project(world.camera), r = ca
 export function flinch(a, power) {
   a.flash = 1;
   const d = a.pos.clone().sub(world.camera.position).setY(0).normalize().multiplyScalar(0.12 * power);
-  anim(0.35, k => { a.off.set(d.x * Math.sin(k * Math.PI) * (1 - k) * 3, d.z * Math.sin(k * Math.PI) * (1 - k) * 3); a.flash = Math.max(0, 1 - k * 2.2); }).then(() => { a.off.set(0, 0); a.flash = 0; });
+  const pose = a.sheet?.officer ? { kind: 'pose', row: 3, base: 0 } : null;
+  if (pose) a.act = pose;
+  anim(0.35, k => {
+    if (pose && a.act !== pose) return;
+    if (pose && k >= 0.36) pose.row = 2;
+    const recoil = Math.sin(k * Math.PI) * (1 - k) * 3;
+    a.off.set(d.x * recoil, d.z * recoil);
+    a.flash = Math.max(0, 1 - k * 2.2);
+  }).then(() => {
+    if (pose && a.act !== pose) return;
+    if (pose) a.act = null;
+    a.off.set(0, 0); a.flash = 0;
+  });
 }
 export function showResult(t, r) {
   const a = actorOf(t), p = a.head().add(V(0, 0.15, 0));
@@ -1110,6 +1162,11 @@ export function landHit(au, du, d, r) {
 }
 // a unit's attack type [its record's +0x2B]: 2 shoots a bow
 export const atkTypeOf = u => u.atkType ?? (AD.act[u.sprite] ? AD.act[u.sprite].type : (((globalThis.ACTIONS || {}).sheets || {})[u.sprite] || [])[0]);
+function officerRecoil(a, facing, miss, progress) {
+  a.act = { kind: 'pose', row: miss || progress > 0.39 ? 2 : 3, base: miss ? 3 : 0 };
+  const recoil = (miss ? 0.09 : 0.24) * (1 - progress) ** 1.8;
+  a.off.set(facing[0] * recoil, facing[1] * recoil);
+}
 export async function bowAnim(au, du, r, onHit) {
   const a = actorOf(au), d = actorOf(du), A = AD.attack, fv = FV[au.facing];
   if (r.crit) { vfx.screen.barsTarget = 0.6; await wait(250); }
@@ -1129,8 +1186,11 @@ export async function bowAnim(au, du, r, onHit) {
   const n = A.shakeEnd - A.hitEnd;
   await anim(Math.max(0.3, n / 60 + 0.12), k => {
     const f = Math.floor(k * (n + 7));
-    d.act = { kind: 'pose', row: !r.miss && f < 6 ? 3 : 2, base: r.miss ? 3 : 0 };
-    const s = f >= 7 && f - 7 < n ? (fv[0] ? A.shakeH : A.shakeV)[f - 7] / 32 : 0; d.off.set(fv[0] * s, fv[1] * s);
+    if (d.sheet?.officer) officerRecoil(d, fv, r.miss, k);
+    else {
+      d.act = { kind: 'pose', row: !r.miss && f < 6 ? 3 : 2, base: r.miss ? 3 : 0 };
+      const s = f >= 7 && f - 7 < n ? (fv[0] ? A.shakeH : A.shakeV)[f - 7] / 32 : 0; d.off.set(fv[0] * s, fv[1] * s);
+    }
     if (k > 0.5) a.act = null;
   });
   a.act = d.act = null; a.off.set(0, 0); d.off.set(0, 0);
@@ -1145,14 +1205,31 @@ export async function attackAnim(au, du, r, onHit) {
   cam.shot(mid, { dist: 6.2, pitch: 0.36, yaw: ((side - cam.user.yaw + Math.PI * 2.5) % (Math.PI * 2)) > Math.PI ? 0.5 : -0.5 });
   if (r.crit) { vfx.screen.barsTarget = 0.6; await wait(250); }
   du.facing = { down: 'up', up: 'down', left: 'right', right: 'left' }[au.facing];
+  const officer = a.sheet.officer;
+  const swingEnd = officer ? A.shakeEnd + 4 : A.frame.length;
+  const recoilEnd = d.sheet?.officer ? A.shakeEnd + 5 : A.shakeEnd;
   let hit = false;
   await anim(A.end / 60, k => {
     const f = Math.min(A.end - 1, Math.floor(k * A.end));
-    if (f < A.frame.length) { a.act = { kind: 'atk', frame: A.frame[f] }; const b = A.back[f] / 32; a.off.set(fv[0] * b, fv[1] * b); }
+    if (officer && f < swingEnd) {
+      const phase = f < A.hitStart ? 0 : f < A.hitStart + 6 ? 1 : 2;
+      a.act = { kind: 'atk', frame: phase };
+      const advance = f < A.hitStart
+        ? (A.back[f] / 32) * 0.48
+        : 0.36 * (1 - (f - A.hitStart) / (swingEnd - A.hitStart));
+      a.off.set(fv[0] * advance, fv[1] * advance);
+    } else if (f < A.frame.length) {
+      if (a.texAtk) a.act = { kind: 'atk', frame: A.frame[f] };
+      const b = a.texAtk ? A.back[f] / 32 : 0.44 * Math.max(0, 1 - Math.abs(f - A.hitStart) / 7);
+      a.off.set(fv[0] * b, fv[1] * b);
+    }
     else { a.act = null; a.off.set(0, 0); }
-    if (f >= A.hitStart && f < A.shakeEnd) {
-      d.act = { kind: 'pose', row: !r.miss && f >= A.flashStart && f < A.hitEnd ? 3 : 2, base: r.miss ? 3 : 0 };
-      const s = f >= A.hitEnd ? (fv[0] ? A.shakeH : A.shakeV)[f - A.hitEnd] / 32 : 0; d.off.set(fv[0] * s, fv[1] * s);
+    if (f >= A.hitStart && f < recoilEnd) {
+      if (d.sheet?.officer) officerRecoil(d, fv, r.miss, (f - A.hitStart) / (recoilEnd - A.hitStart));
+      else {
+        d.act = { kind: 'pose', row: !r.miss && f >= A.flashStart && f < A.hitEnd ? 3 : 2, base: r.miss ? 3 : 0 };
+        const s = f >= A.hitEnd ? (fv[0] ? A.shakeH : A.shakeV)[f - A.hitEnd] / 32 : 0; d.off.set(fv[0] * s, fv[1] * s);
+      }
     } else { d.act = null; d.off.set(0, 0); }
     if (!hit && f >= A.hitStart) { hit = true; landHit(au, du, d, r); if (onHit) onHit(); }
   });
@@ -1201,7 +1278,7 @@ async function levelUpPlay(u, ch) {
   await ui.say(u.name + ' 等級提升為 ' + ch.lv + ' 級。' + (parts.length ? '　' + parts.join('　') : '') + (ch.spell != null ? '\n學會了「' + D.spells[ch.spell].name + '」！' : ''), null, 2600);
 }
 export async function gainExp(u, amount, { allowGuest = false } = {}) {
-  if (u.side !== 'player' || (u.guest && !allowGuest) || amount <= 0) return;
+  if (u.side !== 'player' || u.temporary || (u.guest && !allowGuest) || amount <= 0) return;
   // the experience gained, in gold over the hero after each attack, spell or item (the user's call), read before a level-up
   const a = actorOf(u); if (a && a.head) { await wait(300); ui.floater(a.head().add(V(0, 0.15, 0)), '經驗 +' + amount, 'dmg exp', 1.4); await wait(650); }   // (a beat after the blow lands: the user's call)
   u.exp += amount;
@@ -1404,7 +1481,11 @@ export async function useEffect(u, eff, cells, at, name, script) {
   const prepare = t => {
     const hp = t.hp, mp = t.mp, r = eff.apply(t);
     if (r && r.dmg === undefined && (t.hp !== hp || t.mp !== mp)) { r.restore = { hp: t.hp, mp: t.mp }; t.hp = hp; t.mp = mp; }   // held back until it lands
-    return r && r.dmg !== undefined && R.SPELL_IMMUNE.includes(t.moveType) ? { immune: true } : r;
+    if (r && r.dmg !== undefined) {
+      if (R.SPELL_IMMUNE.includes(t.moveType)) return { immune: true };
+      r.dmg = R.limitDamage(t, r.dmg);
+    }
+    return r;
   };
   const results = eff.afterAnimation ? [] : targets.map(prepare);
   const ctx = spellCtx(u, at, targets, results, cells);
@@ -1467,6 +1548,77 @@ export async function openChest(u, ch, popped) {
   if (it) await ui.say(u.name + '得到了「' + it.name + '」！' + (G.found.includes(ch.item) && !u.items.includes(ch.item) ? '\n（放進了行囊）' : ''), null, 1800);
   if (give) await give();
 }
+
+// A preview moves only the sprite. The turn's move range, occupancy and instant record use the starting tile until confirmed.
+function previewMove(a, reach, onArrival) {
+  const u = a.u;
+  let cell = [u.x, u.y], target = cell, travel = null;
+  const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+  function routeTo(from, to) {
+    const dx = to[0] - from[0], dy = to[1] - from[1];
+    // Stay on a clear line even if the paths from home enter it at different points.
+    if (dx === 0 || dy === 0) {
+      const sx = Math.sign(dx), sy = Math.sign(dy);
+      const straight = Array.from({ length: Math.abs(dx || dy) }, (_, i) => [from[0] + sx * (i + 1), from[1] + sy * (i + 1)]);
+      if (straight.every(([x, y]) => reach.has(R.key(x, y)))) return straight;
+    }
+    const back = R.pathTo(reach, ...from), next = R.pathTo(reach, ...to);
+    let fork = 1;
+    while (fork < back.length && fork < next.length && same(back[fork], next[fork])) fork++;
+    return back.slice(fork - 1, -1).reverse().concat(next.slice(fork));
+  }
+  function walk() {
+    const stepTime = STEP * 0.7 / MOVE_PREVIEW_SPEED;
+    let goal, route, next, from, to, elapsed = 0;
+    function nextStep() {
+      if (!target || same(cell, target)) return false;
+      // At the next tile, follow the latest cursor position.
+      if (goal !== target) { goal = target; route = routeTo(cell, goal); }
+      next = route.shift(); from = a.pos.clone(); to = standAt(u, ...next);
+      a.route = [cell, next, ...route];
+      a.previewFacing = walkFacing(next[0] - cell[0], next[1] - cell[1]);
+      return true;
+    }
+    a.walking = true;
+    nextStep();
+    return new Promise(done => {
+      a.previewTick = dt => {
+        elapsed += dt;
+        // Carry any time left in this frame into the next step, even at low frame rates.
+        while (elapsed >= stepTime) {
+          elapsed -= stepTime;
+          a.pos.copy(to); cell = next;
+          if (target && same(cell, target)) onArrival();
+          if (nextStep()) continue;
+          a.previewTick = null; a.walking = false; a.route = null; travel = null;
+          done(); return;
+        }
+        a.pos.lerpVectors(from, to, elapsed / stepTime);
+      };
+    });
+  }
+  function follow(to) {
+    target = to;
+    if (!travel && !same(cell, target)) travel = walk();
+    return travel;
+  }
+  return {
+    follow,
+    async reset() {
+      target = null;
+      await travel;
+      cell = [u.x, u.y]; a.previewFacing = null; placeActor(a);
+    },
+    async confirm(to) {
+      await follow(to);
+      [u.x, u.y] = to;
+      u.facing = a.previewFacing ?? u.facing;
+      a.previewFacing = null;
+      placeActor(a);
+    },
+  };
+}
+
 export async function playerTurn(u, from = null, checkpoint = () => {}) {
   const a = actorOf(u);
   queue.length = 0;                 // drop clicks made while animations were playing
@@ -1476,41 +1628,69 @@ export async function playerTurn(u, from = null, checkpoint = () => {}) {
     if (!home) {
       const r = R.reach(u);
       home = { x: u.x, y: u.y, facing: u.facing };
+      let pendingDirection = null;
+      const preview = opts.movePreview ? previewMove(a, r, () => {
+        const ev = pendingDirection;
+        pendingDirection = null;
+        if (ev && (!ev.repeat || heldDirections.has(ev.code)) && !Keys.menuLayer()) moveCursor(ev.d);
+      }) : null;
       checkpoint('move');
       cam.release(); cam.focus(a.pos);
       // (a chest's cell is a cell like any other: moved onto, not opened; a chest opens to an attack, commandMenu [the user's call, 2026-11-22])
       const moveTiles = [...r.values()].map(c => ({ x: c.x, y: c.y, c: C.move }));
       const redraw = () => tiles.set([...showDanger(danger), ...moveTiles]);
-      redraw(); ui.hint(u.name + '　·　選擇移動位置（點自己＝原地）' + (opts.free ? '　·　測試：可點任意空格' : '')); ui.card(u); PG.popup = opts.test; if (opts.test) PG.sel = u;
-      cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile);
-      let dest = null;
+      const clear = () => { pendingDirection = null; tiles.set([]); tiles.setPath(null); tiles.setCursor(null); PG.popup = false; };
+      const aim = t => {
+        cursorTile = t;
+        tiles.setCursor(...t);
+        const n = r.get(R.key(...t));
+        if (n) preview?.follow(t);
+        tiles.setPath(n && (n.stop || preview) ? R.pathTo(r, ...t) : null);
+        ui.card(R.unitAt(...t) || u);
+      };
+      function moveCursor([dx, dy]) {
+        const t = [R.clamp(cursorTile[0] + dx, 0, R.MAP_W - 1), R.clamp(cursorTile[1] + dy, 0, R.MAP_H - 1)];
+        cam.focus(cellAt(...t)); aim(t);
+      }
+      redraw(); ui.card(u); PG.popup = opts.test; if (opts.test) PG.sel = u;
+      cursorTile = [home.x, home.y]; hoverTile = null; tiles.setCursor(...cursorTile);
+      let dest = null, free = false;
       while (!dest) {
         const ev = await input();
         if (ev.k === 'PG') { dest = 'PG'; break; }
-        if (ev.k === 'B' && opts.arena) { PG.popup = false; return 'cancel'; }
-        if (ev.k === 'B') { cursorTile = [u.x, u.y]; tiles.setCursor(...cursorTile); tiles.setPath(null); cam.focus(a.pos); ui.card(u); continue; }   // cancel: the cursor back on the hero whose turn it is [the user's call]
+        if (ev.k === 'B') {
+          pendingDirection = null;
+          if (preview) await preview.reset();
+          if (opts.arena) { clear(); return 'cancel'; }
+          cursorTile = [home.x, home.y]; hoverTile = null; tiles.setCursor(...cursorTile); tiles.setPath(null); cam.focus(a.pos); ui.card(u); continue;
+        }
         if (ev.k === 'TAB') { danger = !danger; redraw(); continue; }
         if (ev.k === 'hover' || ev.k === 'DIR') {
           // @qa battles
-          if (ev.k === 'DIR') { cursorTile = [R.clamp(cursorTile[0] + ev.d[0], 0, R.MAP_W - 1), R.clamp(cursorTile[1] + ev.d[1], 0, R.MAP_H - 1)]; cam.focus(cellAt(...cursorTile)); }
-          tiles.setCursor(...cursorTile);
-          const n = r.get(R.key(...cursorTile));
-          tiles.setPath(n && n.stop ? R.pathTo(r, ...cursorTile) : null);
-          ui.card(R.unitAt(...cursorTile) || u); continue;
+          if (ev.k === 'DIR') {
+            // Advance one tile at a time, with one direction buffered for the next step.
+            if (preview && ev.repeat && !heldDirections.has(ev.code)) continue;
+            if (preview && a.walking) pendingDirection = ev;
+            else moveCursor(ev.d);
+          } else { pendingDirection = null; aim(ev.t); }
+          continue;
         }
         const t = ev.k === 'click' ? ev.t : ev.k === 'A' ? cursorTile : null;
         if (!t) continue;
-        const n = r.get(R.key(...t));
-        if (n && n.stop) dest = t;
-        else if (opts.arena && R.unitAt(...t) && R.unitAt(...t).side === 'player' && R.unitAt(...t) !== u) { PG.popup = false; return { switch: R.unitAt(...t) }; }   // pick another hero
-        else if (n && !n.stop) ui.toast('這裡已經有人了', 700);
-        else if (opts.free && !R.unitAt(...t) && !R.chestAt(...t)) dest = { free: t };   // test start: any empty cell, out of reach or not
-        else { const o = R.unitAt(...t); if (o) ui.card(o); }
+        pendingDirection = null;
+        const n = r.get(R.key(...t)), occupant = R.unitAt(...t);
+        if (n?.stop) dest = t;
+        else if (opts.arena && occupant?.side === 'player' && occupant !== u) { clear(); if (preview) await preview.reset(); return { switch: occupant }; }
+        else if (n) { if (preview && ev.k === 'click') aim(t); ui.toast('這裡已經有人了', 700); }
+        else if (opts.free && !occupant && !R.chestAt(...t)) { dest = t; free = true; }   // test start: any empty cell, out of reach or not
+        else if (occupant) ui.card(occupant);
       }
-      tiles.set([]); tiles.setPath(null); tiles.setCursor(null); ui.hint(''); PG.popup = false;
-      if (dest === 'PG') { await PG.flush(); if (!u.alive || !G.units.includes(u)) return 'cancel'; if (PG.endPhase) return 'cancel'; home = null; continue; }   // a test-toolbar action
-      if (dest.free) { vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); [u.x, u.y] = dest.free; placeActor(a); vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); cam.focus(a.pos); }
+      clear();
+      if (dest === 'PG') { if (preview) await preview.reset(); await PG.flush(); if (!u.alive || !G.units.includes(u)) return 'cancel'; if (PG.endPhase) return 'cancel'; home = null; continue; }   // a test-toolbar action
+      if (free) { if (preview) await preview.reset(); vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); [u.x, u.y] = dest; placeActor(a); vfx.burst(a.chest(), { n: 14, speed: 1.4, cols: [[0.9, 0.95, 1], [1, 1, 1]], size: 0.035, life: 0.5, up: 0.3 }); }
+      else if (preview) await preview.confirm(dest);
       else await walkActor(u, R.pathTo(r, ...dest));
+      cam.focus(a.pos);
       if (afterMove().over) return;
     }
     checkpoint('action', home);
@@ -1530,7 +1710,7 @@ export async function commandMenu(u) {
   let sel = okMap.attack ? 0 : 3, top = sel;   // top: turned to the top by the keys (the chosen one); the mouse points without turning it
   cam.shot(a.pos, { dist: 10, pitch: 0.75, yaw: 0 });
   for (;;) {
-    menuAnchor = a; ui.hint('選擇行動');
+    menuAnchor = a;
     let pick = null;
     const opts = MENU.map(m => Object.assign({}, m, { ok: okMap[m.id], onClick: i => push({ k: 'MENU', i }), onHover: i => { if (sel !== i) { sel = i; draw(); } } }));
     const draw = () => ui.menu(opts, sel, ...menuPos(), top);
@@ -1550,7 +1730,7 @@ export async function commandMenu(u) {
     if (choice === 'wait') { cam.release(); return true; }
     if (choice === 'attack') {
       const cells = foeCells();
-      const at = await pickTarget(u, cells, cells, 0, C.atk, 'foe', true);
+      const at = await pickTarget(u, cells, cells, 0, C.atk, 'foe');
       if (!at) continue;
       const st = R.strikeTarget(u, ...at);
       if (st && st.unit) await doAttack(u, st.unit);
@@ -1621,7 +1801,7 @@ export function menuPos() { if (!menuAnchor) return [0, 0]; const p = project(me
 // the item / spell ring round the unit (ui.ring): hover or the arrow keys point, a click or A picks, B goes back
 export async function pickRing(a, rows) {
   let sel = Math.max(0, rows.findIndex(r => r.ok)), top = sel;   // top: turned to the top by the keys; the mouse points without turning it
-  menuAnchor = a; ui.hint('');
+  menuAnchor = a;
   const draw = () => ui.ring(rows, sel, top, ...menuPos(), i => push({ k: 'RING', i }), i => { if (sel !== i) { sel = i; draw(); } });
   draw();
   const done = k => { ui.ring(null); menuAnchor = null; return k; };
@@ -1649,7 +1829,7 @@ export const targetStep = (ordered, i, d) => {
   ordered.forEach(([x, y], j) => { const al = (x - x0) * d[0] + (y - y0) * d[1], c = al + 2 * Math.abs((x - x0) * d[1] - (y - y0) * d[0]); if (al > 0 && c < bc) { bc = c; best = j; } });
   return best;
 };
-export async function pickTarget(u, cells, range, area, color, prefer, attack) {
+export async function pickTarget(u, cells, range, area, color, prefer) {
   const score = c => targetScore(u, c, prefer), ordered = targetOrder(u, cells, prefer);
   let i = 0, armed = false;
   const show = () => {
@@ -1660,7 +1840,7 @@ export async function pickTarget(u, cells, range, area, color, prefer, attack) {
     tiles.setCursor(...cur, true); targetMark.set(cur, prefer === 'ally' ? [0.2, 0.9, 0.35] : [0.95, 0.1, 0.06], gameT); cam.focus(cellAt(...cur));
     const t = R.unitAt(...cur); ui.card(t || u);
   };
-  ui.hint(attack ? '選擇攻擊目標' : '選擇施放位置'); show();
+  show();
   for (;;) {
     const ev = await input();
     if (ev.k === 'B') break;
@@ -1672,8 +1852,8 @@ export async function pickTarget(u, cells, range, area, color, prefer, attack) {
     }
     if (ev.k === 'DIR') { i = targetStep(ordered, i, ev.d); armed = false; show(); }
   }
-  tiles.set([]); tiles.setCursor(null); targetMark.set(null); ui.forecast(null); ui.hint(''); return null;
-  function done(c) { tiles.set([]); tiles.setCursor(null); targetMark.set(null); ui.forecast(null); ui.hint(''); return c; }
+  tiles.set([]); tiles.setCursor(null); targetMark.set(null); ui.forecast(null); return null;
+  function done(c) { tiles.set([]); tiles.setCursor(null); targetMark.set(null); ui.forecast(null); return c; }
 }
 // a phantom (AI 0x83) calling: it flickers in on the cell it shows itself on, its callers come in, and it fades away
 async function phantomCall(u, at) {
@@ -1762,10 +1942,10 @@ export async function runBattle(resume = null) {
       } else await aiTurn(u);
       G.active = null; u.done = true; ui.card(null);
       const res = after();
+      if (R.H.hud) hudRound();
       if (res.trig && FX.trigger) await FX.trigger(E);
       if (res.over) break;
     }
-    if (G.round > 40) G.over = { win: false, why: '時間耗盡' };
   }
   if (G.over && G.over.win && (G.over.lines || G.over.rout || G.over.after)) await winBeats(G.over);
   cam.user.yaw = 0; if (!cam.inShot) cam.goal.yaw = 0;   // the player's turn ends with the battle
@@ -1936,13 +2116,21 @@ export function frame(now) {
   if (cam && ready) {
     try {
     canvasRect = world.renderer.domElement.getBoundingClientRect();
-    cam.update(rdt, vfx ? vfx.screen.shake : 0);
-    const f = G.active && actorOf(G.active) ? actorOf(G.active).pos : cam.target;   // see-through follows the acting unit, never the cursor
+    cam.update(rdt, vfx?.screen.shake, vfx?.screen.panShakeT > 0);
+    const active = G.active ? actorOf(G.active) : null;
+    active?.previewTick?.(dt);
+    const f = active?.pos ?? cam.target;   // see-through follows the acting unit, never the cursor
     world.turnLight(cam.turn); VIEW.turn = cam.turn; world.shadowsLive = tweens.length > 0 || Math.abs(cam.turn - cam.user.yaw) > 1e-3; for (const a of actors.values()) if (a.walking) world.shadowsLive = true;   // anything animating (a walk, a blow): shadows every frame, or they trail the sprites at half rate
     world.update(dt, gameT);
     vfx.update(dt, gameT);   // (no motes drifting round the view: the user's call, 2026-11-22, tools/qa/motes.js)
     vfx.add.mat.uniforms.uScale.value = vfx.soft.mat.uniforms.uScale.value = world.renderer.domElement.height / (2 * Math.tan(world.camera.fov * Math.PI / 360));
-    for (const a of actors.values()) { a.front = onChest(a) ? 0.55 : 0; a.update(gameT, world.camera, cam.yaw, cam.pitch); }   // (one standing on a chest drawn in front of its box: Actor front)
+    const occupant = active?.previewFacing && R.unitAt(...displayedCell(active));
+    const overlap = occupant && occupant !== G.active && !occupant.away;
+    for (const a of actors.values()) {
+      const moveLayer = overlap ? (a === active ? 1 : a.u === occupant ? -1 : 0) : 0;
+      a.front = onChest(a) ? 0.55 : 0;
+      a.update(gameT, world.camera, cam.yaw, cam.pitch, moveLayer);
+    }
     obstruct(dt);
     tiles.update(gameT); activeMark.update(gameT, G.active ? actorOf(G.active) : null); targetMark.update(gameT);
     ui.layout(project, [...actors.values()], dt, !$('hud').classList.contains('hidden'));
@@ -1999,11 +2187,18 @@ export function boot() {
   requestAnimationFrame(frame);
 }
 // build the world for the loaded battle (R.loadBattle first) and load its sprites; again for every new battle
-export async function loadWorld(fx, progress, restoring = false) {
+export async function loadWorld(fx, progress, restoring = false, textureKey) {
+  const compact = compactWorld(textureKey);
+  if (textureKey && !compact) await prepaint(textureKey);
   ready = false; FX = fx || {};
   for (const a of actors.values()) a.dispose(world.scene);
   actors.clear(); ui.clearUnits(); if (!restoring) G.units = []; G.active = null;
-  world.reset();
+  world.reset(textureKey);
+  if (compact) {
+    // Let the outgoing scene clear after the fade before starting the new map's texture workers.
+    await new Promise(requestAnimationFrame);
+    await prepaint(textureKey);
+  }
   setLook(FX.look || { mapSD: roomArt(restoring && D.rooms ? G.room : 0) });
   await world.build(p => progress && progress(p * 0.8));
   resize();

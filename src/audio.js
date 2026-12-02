@@ -13,7 +13,7 @@ const buffers = new Map(), loading = new Map();
 const synthed = new Set(); let jing = null;   // jing: { id, back } while a jingle plays
 const isSong = k => /^[0-9a-f]{2}$/.test(k);
 function release(id) {
-  const keep = new Set([key(id)]); if (jing) keep.add(key(jing.back));
+  const keep = new Set([key(id)]); if (jing?.back != null) keep.add(key(jing.back));
   for (const k of [...buffers.keys()]) if (isSong(k) && !keep.has(k) && !synthed.has(k)) { buffers.delete(k); loading.delete(k); }
 }
 const MUSIC_VOL = 0.55, SFX_VOL = 0.8;

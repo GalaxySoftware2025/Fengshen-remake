@@ -21,14 +21,86 @@ const SCENE_CHESTS = { 0: [[5, 5]], 9: [[11, 6], [13, 6]] };
 const DAIS_ROOM = 9, DAIS_R = [9, 5, 16, 10], STEPS = [11, 9, 14, 10], SWORD = [12, 6];
 let world = null, M = null, chestG = new Map(), LV = null, BLOCKS = [], cur = 0, sword = null, land = null, isRock = () => false, cutTick = null;
 
-// the sword in the middle chest: a long straight blade glowing pale blue, a gold guard and grip, standing upright
-function swordModel(x, z, y) {
-  const g = new THREE.Group(), blade = new THREE.MeshStandardMaterial({ color: 0xc8e8ff, emissive: 0x4a8adc, emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.2 });
-  const b = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.75, 0.02), blade); b.position.y = 0.55; g.add(b);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 4), blade); tip.position.y = 0.98; tip.rotation.y = Math.PI / 4; g.add(tip);
-  g.add(box(M.gold, -0.13, 0.13, -0.03, 0.13, 0.18, 0.03), box(new THREE.MeshStandardMaterial({ color: 0x3a2a6a, roughness: 0.6 }), -0.025, -0.05, -0.025, 0.025, 0.13, 0.025));
-  const glow = new THREE.PointLight(0x8ac0ff, 1.6, 2.5, 1.6); glow.position.y = 0.6; g.add(glow);
-  g.position.set(x, y, z); return shade(g);
+const SWORD_TIP = 1.24, SWORD_SCALE = 0.7, SWORD_LENGTH_SCALE = SWORD_SCALE * 1.3;
+function swordModel() {
+  const g = new THREE.Group();
+  g.name = '龍吟劍';
+  g.scale.set(SWORD_SCALE, SWORD_LENGTH_SCALE, SWORD_SCALE);
+  const steel = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.48, metalness: 0.4, roughness: 0.23 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xeab257, emissive: 0x6e340b, emissiveIntensity: 0.25, metalness: 0.52, roughness: 0.32 });
+  const rim = new THREE.MeshStandardMaterial({ color: 0xffd990, metalness: 0.35, roughness: 0.3 });
+  const jade = new THREE.MeshStandardMaterial({ color: 0x5aeac8, emissive: 0x0b9e7d, emissiveIntensity: 0.65, roughness: 0.25 });
+  const wrap = new THREE.MeshStandardMaterial({ color: 0x21504f, roughness: 0.82 });
+  const add = (geo, mat, x, y, z) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    g.add(mesh);
+    return mesh;
+  };
+
+  // Make the sword's edges and raised central ridge catch the light separately.
+  const sections = [[0.13, 0.104, 0.04], [0.26, 0.13, 0.056], [0.94, 0.088, 0.045], [SWORD_TIP, 0, 0]]
+    .map(([y, w, d]) => [[-w, y, 0], [0, y, d], [w, y, 0], [0, y, -d]]);
+  const positions = [], colors = [];
+  const facets = [0xffffff, 0xc7c7c7, 0xffffff, 0xc7c7c7].map(c => new THREE.Color(c));
+  for (let i = 1; i < sections.length; i++) for (let side = 0; side < 4; side++) {
+    const next = (side + 1) % 4, base = sections[i - 1], top = sections[i];
+    const triangles = i === sections.length - 1
+      ? [base[side], base[next], top[side]]
+      : [base[side], base[next], top[side], base[next], top[next], top[side]];
+    const c = facets[side];
+    for (const p of triangles) { positions.push(...p); colors.push(c.r, c.g, c.b); }
+  }
+  const blade = new THREE.BufferGeometry();
+  blade.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  blade.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  blade.computeVertexNormals();
+  add(blade, steel, 0, 0, 0);
+
+  // Mirrored dragon heads with swept horns form the crossguard.
+  const dragon = new THREE.Shape();
+  dragon.moveTo(0.015, 0.005);
+  dragon.bezierCurveTo(0.14, -0.04, 0.22, 0.052, 0.27, 0.115);
+  dragon.lineTo(0.35, 0.12);
+  dragon.lineTo(0.34, 0.166);
+  dragon.lineTo(0.39, 0.193);
+  dragon.lineTo(0.351, 0.244);
+  dragon.lineTo(0.284, 0.232);
+  dragon.lineTo(0.303, 0.315);
+  dragon.lineTo(0.242, 0.278);
+  dragon.lineTo(0.22, 0.21);
+  dragon.lineTo(0.169, 0.237);
+  dragon.bezierCurveTo(0.193, 0.125, 0.094, 0.109, 0.015, 0.134);
+  dragon.closePath();
+  const guard = new THREE.ExtrudeGeometry(dragon, { depth: 0.068, bevelSize: 0.008, bevelThickness: 0.01, bevelSegments: 2, curveSegments: 8 });
+  const crest = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.07, 0.045, 0),
+    new THREE.Vector3(0.158, 0.062, 0.004),
+    new THREE.Vector3(0.235, 0.148, 0.004),
+    new THREE.Vector3(0.312, 0.204, 0),
+  ]);
+  const relief = new THREE.TubeGeometry(crest, 12, 0.013, 6);
+  const eye = new THREE.SphereGeometry(0.022, 8, 5);
+  const gem = new THREE.OctahedronGeometry(1);
+  for (const side of [-1, 1]) {
+    add(guard, gold, 0, 0, -0.034).scale.x = side;
+    for (const face of [-1, 1]) {
+      add(relief, rim, 0, 0, face * 0.04).scale.set(side, 1, face);
+      add(eye, jade, side * 0.289, 0.192, face * 0.042);
+    }
+  }
+  add(gem, gold, 0, 0.081, 0).scale.set(0.135, 0.158, 0.097);
+  for (const face of [-1, 1]) add(gem, jade, 0, 0.092, face * 0.082).scale.set(0.059, 0.101, 0.036);
+
+  add(new THREE.CylinderGeometry(0.052, 0.044, 0.29, 8), wrap, 0, -0.138, 0);
+  const band = new THREE.CylinderGeometry(0.057, 0.057, 0.023, 10);
+  for (const y of [-0.024, -0.082, -0.145, -0.208, -0.267]) add(band, gold, 0, y, 0);
+  add(gem, gold, 0, -0.31, 0).scale.set(0.084, 0.09, 0.077);
+  for (const face of [-1, 1]) add(gem, jade, 0, -0.309, face * 0.059).scale.set(0.039, 0.047, 0.025);
+  const glow = new THREE.PointLight(0xffffff, 1.6, 2.5, 1.6);
+  glow.position.y = 0.55;
+  g.add(glow);
+  return shade(g);
 }
 // the rock's own stone (painted with v up the faces, as kit/terrain.js Land lays it on them): slate broken into angular
 // facets, each its own shade of blue-grey, their edges catching a pale crystal light, now and then a vein of blue
@@ -222,7 +294,9 @@ function setFor(fixedKey) {
     if (ev.name !== 'sword' || !world) return;
     if (cutTick) cutTick.stop();   // a seek calls this again: one cut at a time
     const S = world.scene, [sx, sz] = SWORD, K = 1.3, P = new THREE.Vector3(sx + 0.5, DAIS, sz + 0.5);
-    const BLOOD0 = ev.f + 20, BLOOD1 = ev.open - 22, KINDLE = ev.open - 52, OPEN = ev.open, SWING = 14, RISE = 30;
+    const BLOOD0 = ev.f + 20, BLOOD1 = ev.open - 22, KINDLE = ev.open - 52, OPEN = ev.open, SWING = 14;
+    const riseStart = OPEN + SWING, riseEnd = ev.found;
+    const chestRim = P.y + 0.3 * K, swordLow = chestRim - SWORD_TIP * SWORD_LENGTH_SCALE, swordHigh = chestRim + 1.77;
     // (he stands between us and the chest, back to us: the drops rise from his raised hand over his head and fall on the lid)
     const lock = P.clone().add(new THREE.Vector3(0, 0.48 * K, 0.02)), hand = new THREE.Vector3(P.x + 0.12, DAIS + 1.05, sz + 1.35);
     const ease = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
@@ -256,10 +330,15 @@ function setFor(fixedKey) {
         E.vfx.light(P.clone().setY(DAIS + 0.8), [1, 0.85, 0.45], 3, 0.6, 5);   // (soft: a strong light or a column reads as a pale blob on this floor)
         E.vfx.burst(P.clone().setY(DAIS + 0.45), { n: 24, speed: 1.6, cols: [[1, 1, 0.85], [1, 0.8, 0.35]], size: 0.04, life: 0.6, g: -0.5, shape: 1, up: 1.2 });
       }
-      if (live && t > OPEN && t < OPEN + RISE && Math.random() < 0.5) E.vfx.spark(P.x + (Math.random() - 0.5) * 0.4, DAIS + 0.4, P.z + (Math.random() - 0.5) * 0.25, { vy: 0.8 + Math.random() * 0.8, life: 0.7, size: 0.04, r: 1, gg: 0.85, b: 0.45, shape: 1 });
-      // the sword rises out of the chest into its place
-      if (t >= OPEN && !sword) { sword = swordModel(sx + 0.5, sz + 0.5, DAIS + 0.15); S.add(sword); }
-      if (sword) { sword.position.y = DAIS + 0.15 - 0.85 * (1 - ease((t - OPEN - 4) / RISE)); sword.visible = t < ev.found || t >= ev.end || Math.floor(t) % 2 === 1; }
+      if (live && t >= riseStart && t < riseEnd && Math.random() < 0.4) E.vfx.spark(P.x + (Math.random() - 0.5) * 0.4, chestRim, P.z + (Math.random() - 0.5) * 0.25, { vy: 0.8 + Math.random() * 0.8, life: 0.7, size: 0.04, r: 1, gg: 0.85, b: 0.45, shape: 1 });
+      // Start with the tip at the rim, then lift the pommel clear of the open lid in the scene camera.
+      if (t >= riseStart && !sword) { sword = swordModel(); S.add(sword); }
+      if (sword) {
+        const lift = THREE.MathUtils.smoothstep(t, riseStart, riseEnd);
+        sword.position.set(P.x, THREE.MathUtils.lerp(swordLow, swordHigh, lift), P.z);
+        sword.rotation.y = THREE.MathUtils.lerp(-0.64, 0.08, lift);
+        sword.visible = t >= riseStart && (t < ev.found || t >= ev.end || Math.floor(t) % 2 === 1);
+      }
       last = t;
       if (t > ev.end + 2) tick.stop();
     };

@@ -4,10 +4,10 @@
 import * as THREE from 'three';
 import { rand, effectH } from './world.js';
 import { preload } from './audio.js';
-import { NOISE } from './vfx.js';
-import { V, ease, basis, swordMesh, pointAlong, bezier, trail, intro, outro, DARK, ticker, cueAt, facing, yawOf, swirl, arrowMesh, flameRing, LEAF, talismanTex, petalGeo } from './spellkit.js';
+import { V, ease, basis, swordMesh, pointAlong, bezier, trail, intro, outro, DARK, ticker, lightningAftershock, cueAt, facing, yawOf, swirl, arrowMesh, flameRing, LEAF, talismanTex, petalGeo } from './spellkit.js';
 import { iceMaterial, shardGeometry, chunkGeometry, shatter, frost } from './elements.js';
 import { SPELLBOOK, PAL, energyStreak, beastSprite, beastGain } from './spellbook.js';
+import { merged } from './kit/parts.js';
 export { beastGain };   // (a summon gained in a story scene: src/scene.js through battle.js, E.beastGain)
 export { arrowMesh };
 // fn after ms on the game clock (ctx.wait: not setTimeout, which runs off the fast-forward and the stepped video)
@@ -152,55 +152,63 @@ async function arrow(ctx, wind) {
     // 燕蓉's whirlwind lifts leaves. 黃飛虎's lifts grit.
     await ctx.wait(250);
     const air = wind ? [0.85, 1, 0.9] : [0.9, 0.96, 1], debris = wind ? [0.5, 0.75, 0.3] : [0.58, 0.48, 0.36];
+    const debrisLife = 0.5;
     swirl(v, ctx.at, wind ? col : [0.75, 0.86, 0.95], 0.35, 1.25, 3.2, 1.9, { speed: 5, twist: 5, sway: true, foam: air, intensity: 0.75, soft: true });
     for (let i = 0; i < 90; i++) later(ctx, i * 16, () => {
       const ang = rand(0, 6.28), r = rand(0.3, 0.9), solid = Math.random() < 0.5;
       const cc = solid ? (wind && Math.random() < 0.5 ? [0.6, 0.85, 0.35] : debris) : air;
-      (solid ? v.smoke.bind(v) : v.spark.bind(v))(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(0.05, 0.6), ctx.at.z + Math.sin(ang) * r, { vy: rand(1.2, 2.4), life: rand(0.8, 1.3), size: solid ? rand(0.06, 0.1) : 0.05, r: cc[0], gg: cc[1], b: cc[2], a: 1, shape: 1, orb: { x: ctx.at.x, z: ctx.at.z, w: rand(7, 11) } });
+      (solid ? v.smoke.bind(v) : v.spark.bind(v))(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(0.05, 0.6), ctx.at.z + Math.sin(ang) * r, { vy: rand(1.2, 2.4), life: rand(0.8, 1.3) * (wind || solid ? debrisLife : 1), size: solid ? rand(0.06, 0.1) : 0.05, r: cc[0], gg: cc[1], b: cc[2], a: 1, shape: 1, orb: { x: ctx.at.x, z: ctx.at.z, w: rand(7, 11) } });
     });
     for (let i = 0; i < 16; i++) { const ang = rand(0, 6.28); v.smokePuff(ctx.at.x + Math.cos(ang) * 0.6, ctx.at.y + 0.15, ctx.at.z + Math.sin(ang) * 0.6, { vy: rand(0.2, 0.6), life: rand(1, 1.6), size: 0.45, size1: 1.2, tint: [0.55, 0.5, 0.4], orb: { x: ctx.at.x, z: ctx.at.z, w: 5 } }); }
     // The debris falls back around the target as the funnel fades.
-    later(ctx, 1700, () => { for (let i = 0; i < 24; i++) { const ang = rand(0, 6.28), r = rand(0.2, 1.1); v.smoke(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(1, 2.4), ctx.at.z + Math.sin(ang) * r, { vx: rand(-0.3, 0.3), vy: -rand(0.3, 0.7), life: rand(1.2, 1.8), size: rand(0.06, 0.1), r: debris[0], gg: debris[1], b: debris[2], a: 1, shape: 1, wob: wind ? 1.4 : 0.3, ph: rand(0, 6), floor: ctx.at.y + 0.03 }); } });
+    later(ctx, 1700, () => { for (let i = 0; i < 24; i++) { const ang = rand(0, 6.28), r = rand(0.2, 1.1); v.smoke(ctx.at.x + Math.cos(ang) * r, ctx.at.y + rand(1, 2.4), ctx.at.z + Math.sin(ang) * r, { vx: rand(-0.3, 0.3), vy: -rand(0.3, 0.7), life: rand(1.2, 1.8) * debrisLife, size: rand(0.06, 0.1), r: debris[0], gg: debris[1], b: debris[2], a: 1, shape: 1, wob: wind ? 1.4 : 0.3, ph: rand(0, 6), floor: ctx.at.y + 0.03 }); } });
     await ctx.until(E - 0.2);
   }
   outro(ctx);
 }
 // 炎殺: [ROM fx 22] flames spring up around the target, a fire sphere swells out of them and erupts
 async function flameKill(ctx) {
-  const v = ctx.vfx, at = ctx.at.clone(), gy = effectH(at.x, at.z);
+  const v = ctx.vfx, at = ctx.at.clone(), gy = effectH(at.x, at.z), scale = 0.7;
   // (its one sound, a roar, on the eruption (ctx.hit): the original's 0.53 s after the cast begins came, here, 2 s before
   // anything burst [the user's report, 2026-11-22: the hit sounds before the blow]; over at 2.75 s)
   await intro(ctx, [1, 0.5, 0.15], { dur: 850, dist: 10, pitch: 0.42 });
   DARK(ctx, 0.45, 0.85, 0.95, 1);
-  v.decal(at, [1, 0.3, 0.05], 1.5, 3.4, { intensity: 0.7, flicker: true });
-  v.ring(at, [1, 0.5, 0.15], 1.4, 0.5);
+  v.decal(at, [1, 0.3, 0.05], 1.5 * scale, 3.4, { intensity: 0.7, flicker: true });
+  v.ring(at, [1, 0.5, 0.15], 1.4 * scale, 0.5);
   const ball = v.fireball(1, { heat: 1.05, ragged: 1 }); ball.scale.setScalar(0.01); ball.position.set(at.x, gy, at.z);   // (ragged: a real ball of flame, not a smooth sphere: the user's call)
   let erupted = false;
   v.timed(ball, 3.4, (k, dt, t) => {
     ball.userData.mat.uniforms.uT.value = t;
     // 1) the ground catches: a ring of tongues growing taller
-    if (t < 2.9 && Math.random() < (t < 1.6 ? 0.9 : 0.45)) flameRing(v, at, 0.95, t < 1.6 ? 2 : 1, 0.4 + 0.45 * Math.min(1, t / 0.9) * (t < 1.6 ? 1 : 0.55));
-    if (t < 1.5 && Math.random() < 0.3) flameRing(v, at, 0.5, 1, 0.35, { inner: 0 });
+    if (t < 2.9 && Math.random() < (t < 1.6 ? 0.9 : 0.45)) {
+      const tongueSize = 0.4 + 0.45 * Math.min(1, t / 0.9) * (t < 1.6 ? 1 : 0.55);
+      flameRing(v, at, 0.95 * scale, t < 1.6 ? 2 : 1, tongueSize * scale);
+    }
+    if (t < 1.5 && Math.random() < 0.3) flameRing(v, at, 0.5 * scale, 1, 0.35 * scale, { inner: 0 });
     // 2) a fire sphere rises out of the flames and swells around the target
-    const g = Math.max(0, Math.min(1, (t - 0.55) / 0.95)), R = 0.12 + 0.78 * ease(g);
+    const g = Math.max(0, Math.min(1, (t - 0.55) / 0.95)), R = (0.12 + 0.78 * ease(g)) * scale;
     if (t < 1.5) {
-      ball.scale.setScalar(R); ball.position.y = gy + 0.15 + R * 0.75 + Math.sin(t * 9) * 0.03; ball.rotation.y += dt * 1.5;
+      ball.scale.setScalar(R); ball.position.y = gy + R * 0.75 + (0.15 + Math.sin(t * 9) * 0.03) * scale; ball.rotation.y += dt * 1.5;
       if (g > 0) for (let i = 0; i < 2; i++) {   // tongues licking off its surface
         const a = rand(0, 6.28), e = rand(0.1, 1.3), q = V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(R * 0.92).add(ball.position);
-        v.realFire(q.x, q.y, q.z, { size: R * rand(0.35, 0.55), asp: rand(1.3, 1.7), life: rand(0.25, 0.45), vy: rand(0.4, 1.2) });
+        v.realFire(q.x, q.y, q.z, { size: R * rand(0.35, 0.55), asp: rand(1.3, 1.7), life: rand(0.25, 0.45), vy: rand(0.4, 1.2) * scale });
       }
-      if (Math.random() < 0.6) v.spark(at.x + rand(-0.8, 0.8), gy + rand(0.1, 1.2), at.z + rand(-0.8, 0.8), { vy: rand(1, 2.5), life: rand(0.4, 0.9), size: rand(0.03, 0.06), r: 1, gg: rand(0.5, 0.8), b: 0.2, shape: 6, flicker: 1, ph: rand(0, 9) });
-      v.light(ball.position, [1, 0.45, 0.12], 5 + 9 * g + rand(0, 3), 0.06, 6);
+      if (Math.random() < 0.6) v.spark(at.x + rand(-0.8, 0.8) * scale, gy + rand(0.1, 1.2) * scale, at.z + rand(-0.8, 0.8) * scale,
+        { vy: rand(1, 2.5) * scale, life: rand(0.4, 0.9), size: rand(0.03, 0.06) * scale, r: 1, gg: rand(0.5, 0.8), b: 0.2, shape: 6, flicker: 1, ph: rand(0, 9) });
+      v.light(ball.position, [1, 0.45, 0.12], 5 + 9 * g + rand(0, 3), 0.06, 6 * scale);
     } else if (!erupted) {
       // 3) eruption
       erupted = true; ball.visible = false;
       const c = ball.position.clone();
-      v.explode(c, 0.75, { n: 22 });
+      v.explode(c, 0.75 * scale, { n: 22 });
       v.flash([1, 0.6, 0.25], 0.16); v.shake(0.22, 0.4); v.hitstop = 0.1; v.screen.chroma = 0.5;
-      v.ring(at, [1, 0.6, 0.2], 3.6, 0.7); v.ring(at, [1, 0.9, 0.6], 2, 0.4);
-      v.light(c, [1, 0.5, 0.15], 28, 0.9, 9);
-      v.burst(c, { n: 90, speed: 7, cols: [[1, 0.95, 0.6], [1, 0.6, 0.15], [1, 0.35, 0.05]], size: 0.07, life: 1.3, g: 6, shape: 6, flicker: 1 });
-      ticker(v, 0.7, (kk) => { for (let i = 0; i < 2; i++) v.realFire(at.x + rand(-0.4, 0.4), gy, at.z + rand(-0.4, 0.4), { size: rand(0.98, 1.47) * (1 - kk * 0.4), asp: rand(1.3, 1.7), life: rand(0.4, 0.65), vy: rand(2, 3.8) }); });
+      v.ring(at, [1, 0.6, 0.2], 3.6 * scale, 0.7); v.ring(at, [1, 0.9, 0.6], 2 * scale, 0.4);
+      v.light(c, [1, 0.5, 0.15], 28, 0.9, 9 * scale);
+      v.burst(c, { n: 90, speed: 7 * scale, cols: [[1, 0.95, 0.6], [1, 0.6, 0.15], [1, 0.35, 0.05]], size: 0.07 * scale, life: 1.3, g: 6 * scale, shape: 6, flicker: 1 });
+      ticker(v, 0.7, k => {
+        for (let i = 0; i < 2; i++) v.realFire(at.x + rand(-0.4, 0.4) * scale, gy, at.z + rand(-0.4, 0.4) * scale,
+          { size: rand(0.98, 1.47) * (1 - k * 0.4) * scale, asp: rand(1.3, 1.7), life: rand(0.4, 0.65), vy: rand(2, 3.8) * scale });
+      });
       ctx.hit();
     }
   });
@@ -302,7 +310,7 @@ async function iceCrystals(ctx) {
   await ctx.wait(1100); v.flash([0.8, 0.95, 1], 0.08); v.shake(0.1, 0.2);
   await ctx.wait(800); outro(ctx);
 }
-// 疾雷: [ROM fx 30] one bolt strikes the target and a spiked ball of lightning crackles on it
+// 疾雷: one bolt strikes the target, then branches into arcs that spread across the ground.
 async function thunder(ctx) {
   const col = [0.7, 0.8, 1], v = ctx.vfx, at = ctx.at.clone();
   // (the thunder on the strike (ctx.hit): the original's 0.7 s after the cast begins came over a second before the bolt
@@ -311,34 +319,15 @@ async function thunder(ctx) {
   v.screen.darkTarget = 0.6; v.screen.darkCol.setRGB(0.9, 0.85, 0.6);
   for (let i = 0; i < 26; i++) v.smokePuff(at.x + rand(-3, 3), at.y + rand(6, 7.5), at.z + rand(-3, 3), { vx: rand(-0.3, 0.3), life: 2.8, size: 2.2, size1: 3.4, tint: [0.12, 0.12, 0.17] });
   await ctx.wait(500);
-  for (let s = 2; s < 3; s++) {   // one strike, the great one [the user's call: it struck three times]
-    const tp = at.clone().add(V(rand(-0.25, 0.25), 0.2, rand(-0.25, 0.25)));
-    v.bolt(tp.clone().add(V(rand(-1, 1), 8, rand(-1, 1))), tp, col, 0.28, { width: s === 2 ? 0.16 : 0.08 });
-    v.flash([0.8, 0.85, 1], s === 2 ? 0.16 : 0.1); v.light(tp.clone().setY(tp.y + 2), col, 30, 0.25, 10);
-    v.burst(tp, { n: 40, speed: 5, cols: [[1, 1, 1], [0.7, 0.8, 1]], size: 0.05, life: 0.6, shape: 5 });
-    v.ring(tp, col, 1.6, 0.4); v.shake(0.1, 0.2); v.decal(tp, [0.5, 0.6, 1], 1.2, 0.8);
-    if (s === 2) {
-      v.impact(tp, col, 1.5); ctx.hit();
-      // the plasma ball
-      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 3), new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, uniforms: { uT: { value: 0 }, uA: { value: 1 } },
-        vertexShader: `varying vec3 vP, vN, vV; void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
-        fragmentShader: `uniform float uT, uA; varying vec3 vP, vN, vV; ${NOISE}
-          void main(){ vec3 q = normalize(vP); float n = fbm(vec2(atan(q.z, q.x) * 2.0 + uT * 3.0, q.y * 3.0 - uT * 4.0) + floor(uT * 20.0) * 0.37);
-            float ridge = 1.0 - abs(n * 2.0 - 1.0); ridge = pow(ridge, 8.0);
-            float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-            vec3 c = vec3(0.45, 0.6, 1.0) * (0.3 + f * 1.4) + vec3(0.9, 0.95, 1.0) * ridge * 3.0;
-            gl_FragColor = vec4(c, (0.25 + ridge + f * 0.6) * uA); }` }));
-      orb.position.copy(tp).setY(tp.y + 0.4);
-      v.timed(orb, 1.0, (k, dt, t) => {
-        orb.material.uniforms.uT.value = t; orb.material.uniforms.uA.value = Math.min(1, (1 - k) * 3);
-        orb.scale.setScalar(0.7 + 0.35 * Math.min(1, t * 6) + Math.sin(t * 40) * 0.05);
-        if (Math.random() < 0.45) { const d = V(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize().multiplyScalar(rand(0.9, 1.6)); v.bolt(orb.position.clone(), orb.position.clone().add(d), col, 0.1, { width: 0.03, jag: 0.4 }); }
-        v.light(orb.position, col, 6 + rand(0, 6), 0.05, 5);
-      });
-    }
-    await ctx.wait(s === 2 ? 1100 : 380);
-  }
+  const tp = at.clone().add(V(rand(-0.25, 0.25), 0.2, rand(-0.25, 0.25)));
+  v.bolt(tp.clone().add(V(rand(-1, 1), 8, rand(-1, 1))), tp, col, 0.28, { width: 0.16 });
+  v.flash([0.8, 0.85, 1], 0.16); v.light(tp.clone().setY(tp.y + 2), col, 30, 0.25, 10);
+  v.burst(tp, { n: 54, speed: 6, cols: [[1, 1, 1], col], size: 0.05, life: 0.65, shape: 5 });
+  v.shake(0.18, 0.28); v.decal(tp, [0.5, 0.6, 1], 1.2, 0.8);
+  v.hitstop = Math.max(v.hitstop, 0.135); v.screen.chroma = Math.max(v.screen.chroma, 0.33);
+  ctx.hit();
+  lightningAftershock(v, tp.clone().setY(at.y), col, { life: 0.9, height: 2.1, spread: 1.35, width: 0.066 });
+  await ctx.wait(1100);
   outro(ctx);
 }
 // 歸元 / 凝神歸元: [ROM fx 38/40] spirit leaves drift down onto the target, a lotus-shaped ring of light opens under
@@ -443,6 +432,194 @@ async function dream(ctx) {
   ticker(v, E - 0.3 - ctx.now(), (k, dt, t) => { for (const a of ctx.targets) a.flash = 0.35 * (1 - k) * (Math.sin(t * 9) > 0.3 ? 1 : 0); if (Math.random() < 0.25) v.spark(at.x + rand(-0.4, 0.4), at.y + rand(0.8, 1.4), at.z + rand(-0.4, 0.4), { vy: rand(0.1, 0.3), life: 1.2, size: 0.07, r: 1, gg: 0.7, b: 0.9, shape: 0, wob: 0.6, ph: rand(0, 6) }); }, () => { for (const a of ctx.targets) a.flash = 0; });   // (the target drowses, flickering, as the original's)
   ctx.hit(); await ctx.until(E - 0.1); outro(ctx);
 }
+// Tapered curves for the dragon's antlers, whiskers, mane and claws.
+function dragonCurve(points, base, tip) {
+  const path = new THREE.CatmullRomCurve3(points.map(p => V(...p)));
+  const rings = 14, sides = 6, geo = new THREE.TubeGeometry(path, rings, base, sides, false);
+  const centers = path.getSpacedPoints(rings), pos = geo.attributes.position, p = new THREE.Vector3();
+  for (let i = 0; i <= rings; i++) {
+    const scale = THREE.MathUtils.lerp(1, tip / base, i / rings), c = centers[i];
+    for (let j = 0; j <= sides; j++) {
+      const index = i * (sides + 1) + j;
+      p.fromBufferAttribute(pos, index).sub(c).multiplyScalar(scale).add(c);
+      pos.setXYZ(index, p.x, p.y, p.z);
+    }
+  }
+  return geo;
+}
+
+function waterDragon() {
+  const root = new THREE.Group(), head = new THREE.Group(), jaw = new THREE.Group();
+  root.name = 'Water dragon'; head.name = 'Water dragon head';
+  const skin = new THREE.MeshPhongMaterial({ color: 0x277482, emissive: 0x0c2a35, shininess: 56 });
+  const ridges = new THREE.MeshPhongMaterial({ color: 0x6aadb0, emissive: 0x1a4049, shininess: 48 });
+  const fin = new THREE.MeshPhongMaterial({ color: 0x367d9d, emissive: 0x144957, shininess: 38, side: THREE.DoubleSide });
+  const ivory = new THREE.MeshPhongMaterial({ color: 0xe4c89b, emissive: 0x504329, shininess: 42 });
+  const dark = new THREE.MeshPhongMaterial({ color: 0x11202c, emissive: 0x070d16, shininess: 20 });
+  const amber = new THREE.MeshBasicMaterial({ color: 0xffd164, toneMapped: false });
+  const materials = [skin, ridges, fin, ivory, dark, amber];
+  const sphere = new THREE.SphereGeometry(1, 12, 9);
+  const ellipsoid = (parts, mat, position, scale, roll = 0) => {
+    const m = new THREE.Mesh(sphere, mat);
+    m.position.set(...position); m.scale.set(...scale); m.rotation.z = roll;
+    parts.push(m);
+  };
+  const curve = (parts, mat, points, base, tip) => parts.push(new THREE.Mesh(dragonCurve(points, base, tip), mat));
+  const bake = (parent, parts) => {
+    for (const mat of materials) {
+      const pieces = parts.filter(m => m.material === mat);
+      if (!pieces.length) continue;
+      const m = merged(mat, pieces);
+      m.castShadow = m.receiveShadow = false;
+      parent.add(m);
+    }
+    for (const m of parts) if (m.geometry !== sphere) m.geometry.dispose();
+  };
+  const skull = [], lower = [], whiskers = [], legs = [];
+  ellipsoid(skull, skin, [0, 0.015, -0.08], [0.38, 0.34, 0.43]);
+  ellipsoid(skull, skin, [0, -0.055, 0.43], [0.255, 0.145, 0.43]);
+  ellipsoid(skull, ridges, [0, -0.055, 0.74], [0.265, 0.132, 0.166]);
+  ellipsoid(skull, ridges, [0, 0.12, 0.22], [0.165, 0.17, 0.42]);
+  ellipsoid(lower, ridges, [0, -0.088, 0.39], [0.217, 0.108, 0.455]);
+  ellipsoid(lower, dark, [0, -0.02, 0.43], [0.195, 0.063, 0.35]);
+  for (const s of [-1, 1]) {
+    ellipsoid(skull, skin, [s * 0.263, -0.099, 0.045], [0.16, 0.19, 0.343], s * 0.21);
+    ellipsoid(skull, dark, [s * 0.282, 0.075, 0.205], [0.087, 0.091, 0.13], s * 0.35);
+    ellipsoid(skull, amber, [s * 0.33, 0.078, 0.255], [0.049, 0.06, 0.08]);
+    ellipsoid(skull, dark, [s * 0.37, 0.085, 0.28], [0.014, 0.049, 0.022], s * 0.22);
+    ellipsoid(skull, dark, [s * 0.165, 0.021, 0.858], [0.062, 0.041, 0.046], s * 0.27);
+    curve(skull, ridges, [[s * 0.16, 0.129, 0.45], [s * 0.279, 0.157, 0.274], [s * 0.32, 0.21, 0.13], [s * 0.3, 0.26, -0.055]], 0.064, 0.012);
+    curve(skull, ivory, [[s * 0.25, 0.217, -0.23], [s * 0.38, 0.46, -0.34], [s * 0.44, 0.67, -0.52], [s * 0.4, 0.89, -0.72]], 0.082, 0.009);
+    curve(skull, ivory, [[s * 0.39, 0.5, -0.38], [s * 0.53, 0.65, -0.38], [s * 0.58, 0.77, -0.47]], 0.049, 0.005);
+    curve(skull, ivory, [[s * 0.438, 0.65, -0.5], [s * 0.38, 0.76, -0.46], [s * 0.35, 0.88, -0.51]], 0.033, 0.004);
+    for (let i = 0; i < 4; i++) {
+      const y = 0.27 - i * 0.128, x = s * (0.25 + i * 0.035);
+      curve(skull, fin, [[x, y, -0.22], [x * 1.6, y + 0.12, -0.41], [x * 1.73, y + 0.08, -0.76], [x * 1.36, y + 0.02, -1.03]], 0.092 - i * 0.01, 0.007);
+    }
+    for (let i = 0; i < 3; i++) {
+      const z = 0.66 - i * 0.12, x = s * (0.182 + i * 0.015);
+      curve(skull, ivory, [[x, -0.133, z], [x - s * 0.012, -0.216 + i * 0.01, z - 0.036]], 0.033 - i * 0.004, 0.004);
+    }
+    const whisker = new THREE.Group(), part = [];
+    whisker.position.set(s * 0.22, -0.116, 0.69);
+    curve(part, ridges, [[0, 0, 0], [s * 0.29, -0.07, 0.17], [s * 0.59, -0.015, -0.02], [s * 0.78, 0.17, -0.37], [s * 0.98, 0.11, -0.66]], 0.03, 0.006);
+    bake(whisker, part); head.add(whisker); whiskers.push(whisker);
+  }
+  curve(lower, fin, [[0, -0.14, 0.15], [0, -0.36, -0.03], [0, -0.45, -0.39], [0.07, -0.39, -0.6]], 0.09, 0.008);
+  bake(head, skull); bake(jaw, lower); jaw.position.set(0, -0.145, -0.04); head.add(jaw); root.add(head);
+
+  for (const section of [0.38, 0.75]) {
+    const pair = new THREE.Group(), feet = [];
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Group(), parts = [];
+      leg.position.set(s * 0.225, -0.16, 0);
+      curve(parts, skin, [[0, 0, 0], [s * 0.195, -0.2, -0.18], [s * 0.335, -0.4, 0.01], [s * 0.36, -0.51, 0.19]], 0.14, 0.055);
+      for (let toe = -1; toe <= 1; toe++) {
+        const x = s * 0.36 + toe * 0.085, z = 0.39 - Math.abs(toe) * 0.055;
+        curve(parts, ridges, [[s * 0.36, -0.5, 0.18], [x, -0.58, z], [x, -0.66, z + 0.055]], 0.048, 0.021);
+        curve(parts, ivory, [[x, -0.635, z + 0.047], [x - toe * 0.015, -0.71, z + 0.038], [x - toe * 0.021, -0.735, z - 0.025]], 0.025, 0.003);
+      }
+      bake(leg, parts); pair.add(leg); feet.push(leg);
+    }
+    root.add(pair); legs.push({ pair, feet, ring: Math.round(section * 64) });
+  }
+  sphere.dispose();
+
+  // Keep one dynamic mesh for the body and the dorsal fin. Only the vertices move.
+  const rings = 64, sides = 18, row = sides + 1, finStart = (rings + 1) * row;
+  const vertexCount = finStart + (rings + 1) * 2;
+  const pos = new Float32Array(vertexCount * 3), normals = new Float32Array(pos.length), uv = new Float32Array(vertexCount * 2);
+  const bodyIndices = [], finIndices = [], radial = Array.from({ length: row }, (_, j) => {
+    const angle = j / sides * Math.PI * 2;
+    return [Math.sin(angle), Math.cos(angle)];
+  });
+  for (let i = 0; i <= rings; i++) {
+    for (let j = 0; j < row; j++) {
+      const a = i * row + j;
+      uv.set([i / rings, j / sides], a * 2);
+      if (i < rings && j < sides) bodyIndices.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+    }
+    const a = finStart + i * 2;
+    uv.set([i / rings, 0, i / rings, 1], a * 2);
+    if (i < rings) finIndices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  const geom = new THREE.BufferGeometry();
+  const vertices = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), normal = new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage);
+  geom.setAttribute('position', vertices); geom.setAttribute('normal', normal); geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geom.setIndex(bodyIndices.concat(finIndices)); geom.addGroup(0, bodyIndices.length, 0); geom.addGroup(bodyIndices.length, finIndices.length, 1);
+  const scales = new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 } },
+    vertexShader: `varying vec2 vUv; varying vec3 vN, vV;
+      void main(){ vUv = uv; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uT; varying vec2 vUv; varying vec3 vN, vV;
+      void main(){
+        vec3 n = normalize(vN), view = normalize(vV), l = normalize(vec3(0.42, 0.68, 0.62));
+        float angle = vUv.y * 6.2831853;
+        vec2 xy = vec2(vUv.x * 41.0, vUv.y * 14.0);
+        float band = floor(xy.x * 2.0), across = fract(xy.y + band * 0.5) - 0.5;
+        float scallop = fract(xy.x * 2.0) - (0.15 + 0.6 * across * across);
+        float seam = 1.0 - smoothstep(0.012, 0.115, abs(scallop));
+        float belly = smoothstep(0.64, 0.92, -cos(angle));
+        float plates = smoothstep(0.82, 0.97, fract(vUv.x * 36.0));
+        vec3 base = mix(vec3(0.045, 0.28, 0.34), vec3(0.57, 0.66, 0.53), belly);
+        float diffuse = 0.64 + 0.43 * max(0.0, dot(n, l));
+        float spec = pow(max(0.0, dot(n, normalize(l + view))), 18.0);
+        float rim = pow(1.0 - abs(dot(n, view)), 3.2);
+        float current = 0.5 + 0.5 * sin(vUv.x * 55.0 - uT * 8.0 + angle * 2.0);
+        vec3 col = base * (diffuse + 0.12 * current - 0.3 * mix(seam, plates, belly));
+        col += vec3(0.42, 0.72, 0.77) * (0.46 * spec + 0.3 * rim + 0.10 * (1.0 - seam) * current);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const body = new THREE.Mesh(geom, [scales, fin]);
+  body.frustumCulled = false; root.add(body);
+  const point = new THREE.Vector3(), tangent = new THREE.Vector3(), ahead = new THREE.Vector3();
+  const right = new THREE.Vector3(), up = new THREE.Vector3(), vertical = V(0, 1, 0), frame = new THREE.Matrix4();
+  const sample = (path, t) => {
+    path(t, point); path(t + 0.003, ahead);
+    tangent.copy(ahead).sub(point).normalize();
+    right.crossVectors(vertical, tangent).normalize();
+    up.crossVectors(tangent, right);
+  };
+  return {
+    root,
+    pose(path, lead, t, groundY) {
+      scales.uniforms.uT.value = t;
+      for (let i = 0; i <= rings; i++) {
+        const f = i / rings;
+        sample(path, lead - (1 - f) * 0.57);
+        const taper = 0.027 + 0.385 * f ** 0.66 - 0.085 * THREE.MathUtils.smoothstep(f, 0.83, 1);
+        for (let j = 0; j < row; j++) {
+          const [s, c] = radial[j], index = (i * row + j) * 3;
+          const nx = right.x * s + up.x * c, ny = right.y * s + up.y * c, nz = right.z * s + up.z * c;
+          pos[index] = point.x + nx * taper; pos[index + 1] = point.y + ny * taper; pos[index + 2] = point.z + nz * taper;
+          normals[index] = nx; normals[index + 1] = ny; normals[index + 2] = nz;
+        }
+        const crest = Math.max(0, Math.sin(f * Math.PI * 24)) ** 0.8 * taper * 0.64;
+        for (let j = 0; j < 2; j++) {
+          const index = (finStart + i * 2 + j) * 3, radius = taper + j * crest;
+          pos[index] = point.x + up.x * radius; pos[index + 1] = point.y + up.y * radius; pos[index + 2] = point.z + up.z * radius;
+          normals[index] = right.x; normals[index + 1] = right.y; normals[index + 2] = right.z;
+        }
+        for (const { pair, feet, ring } of legs) if (i === ring) {
+          pair.position.copy(point); pair.visible = point.y > groundY - 0.15;
+          pair.quaternion.setFromRotationMatrix(frame.makeBasis(right, up, tangent));
+          feet.forEach((foot, side) => { foot.rotation.x = Math.sin(t * 7 + f * 4 + side * 0.9) * 0.24; });
+        }
+      }
+      vertices.needsUpdate = normal.needsUpdate = true;
+      head.position.copy(point);
+      head.quaternion.setFromRotationMatrix(frame.makeBasis(right, up, tangent));
+      head.visible = point.y > groundY - 0.25;
+      jaw.rotation.x = 0.11 + 0.22 * (0.5 + 0.5 * Math.sin(t * 5.6));
+      whiskers.forEach((m, i) => { m.rotation.z = Math.sin(t * 7 - i * 0.8) * 0.18; m.rotation.y = Math.sin(t * 5 + i) * 0.12; });
+      return head;
+    },
+    dispose() { for (const mat of [...materials, scales]) mat.dispose(); },
+  };
+}
+
 export const DRAGON_SPLASH_DELAY = 1.6;   // splash starts here in spell53.ogg (tools/sfx/edit.py)
 async function dragon(ctx) {
   const col = [0.35, 0.7, 1], v = ctx.vfx;
@@ -454,46 +631,18 @@ async function dragon(ctx) {
   const FIRST = 2.6, END = 5.1;
   await ctx.until(FIRST - 1.4);
   ctx.cam.shot(ctx.at.clone().add(V(0, 2.0, 0)), { cine: true, dist: 12, pitch: 0.36, yaw: 0.4, speed: 1.8 });   // [remade next-gen, 2026-10-23] low, looking up into the storm
-  // the water dragon: a scaled tube following a spiral around the target, rebuilt every frame
-  const N = 60, pts = Array.from({ length: N }, () => V(0, -50, 0));
-  const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: true, toneMapped: false,
-    uniforms: { uT: { value: 0 } },
-    vertexShader: `varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = uv; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position,1.0); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uT; varying vec2 vUv; varying vec3 vN, vV;
-      void main(){
-        vec2 sc = vec2(vUv.x * 90.0, vUv.y * 6.0); vec2 c = fract(sc) - 0.5; float sh = 1.0 - smoothstep(0.15, 0.5, length(c * vec2(1.0, 1.6)));
-        float belly = smoothstep(0.35, 0.5, abs(vUv.y - 0.5));
-        vec3 back = vec3(0.05, 0.28, 0.75), bel = vec3(0.55, 0.95, 1.0), base = mix(back, bel, belly);
-        float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.5);
-        float flow = 0.5 + 0.5 * sin(vUv.x * 40.0 - uT * 12.0);
-        vec3 col = base * (0.55 + 0.45 * sh) + vec3(0.5, 0.9, 1.0) * rim * 1.6 + vec3(0.2, 0.5, 1.0) * flow * 0.25;
-        float tail = smoothstep(0.0, 0.06, vUv.x);
-        gl_FragColor = vec4(col * 1.4, tail); }`,
-  });
-  const body = new THREE.Mesh(new THREE.BufferGeometry(), mat); body.name = 'Water dragon'; body.renderOrder = 6; body.frustumCulled = false;
-  const head = new THREE.Group();
-  const skull = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.0, 8), new THREE.MeshStandardMaterial({ color: 0x2a6fd0, emissive: 0x1a4aa0, emissiveIntensity: 1.2, metalness: 0.4, roughness: 0.3 }));
-  skull.rotation.x = Math.PI / 2; skull.position.z = 0.35; head.add(skull);
-  for (const sgn of [-1, 1]) {
-    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.7, 6), new THREE.MeshStandardMaterial({ color: 0xffe9a0, emissive: 0xffc040, emissiveIntensity: 1.4 }));
-    horn.position.set(sgn * 0.18, 0.3, -0.2); horn.rotation.set(-1.0, 0, sgn * 0.35); head.add(horn);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3, 0.8), toneMapped: false }));
-    eye.position.set(sgn * 0.17, 0.12, 0.25); head.add(eye);
-    const whisk = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.004, 0.9, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.8, 2), toneMapped: false }));
-    whisk.position.set(sgn * 0.25, -0.05, 0.55); whisk.rotation.set(0.4, 0, sgn * 1.2); head.add(whisk);
-  }
+  const model = waterDragon();
   // [the user's call] the dragon bursts up out of the ground under the target and spirals up into the storm, not down
   // onto it: out of the earth through the target, round it in a widening coil, away into the clouds
   const g0 = ctx.at.y;
   const target = ctx.targets[0], home = target?.chest() ?? ctx.at.clone().add(V(0, 0.5, 0));
   const neckOffset = 0.45, neckAtRest = home.y - neckOffset;
-  const path = t => {
-    const a = t * 8 + 1.2, r = 0.2 + Math.min(1, t * 1.8) * 2.6;
+  const path = (t, point = new THREE.Vector3()) => {
+    const a = t * 8 + 1.2, r = 0.2 + THREE.MathUtils.clamp(t * 1.8, 0, 1) * 2.6;
     const y = g0 - 1.4 + t * 6.5 + Math.max(0, t - 0.8) * 8;
-    // Stretch the climb above the pickup point by 50%. The dragon and its passenger share this path.
+    // Stretch the climb above the pickup point by 50%. The target follows its height.
     const raisedY = y + 0.5 * Math.max(0, y - neckAtRest);
-    return V(ctx.at.x + Math.cos(a) * r, raisedY, ctx.at.z + Math.sin(a) * r * 0.8);
+    return point.set(ctx.at.x + Math.cos(a) * r, raisedY, ctx.at.z + Math.sin(a) * r * 0.8);
   };
   // the ground bursts open where it comes through: a spiralling geyser of water round the target, with the spell's
   // first sound (the original's: the target lifted)
@@ -514,48 +663,43 @@ async function dragon(ctx) {
   await ctx.until(FIRST - 0.48);   // (it breaks the surface 0.48 s into its path: on the original's first sound)
   const bodyAt = ctx.now(), bodyLife = END - bodyAt;
   const headAt = now => Math.min(1.35, (now - bodyAt) / 2.6);
-  v.timed(body, bodyLife, (k, dt, t) => {
-    mat.uniforms.uT.value = t;
-    const lead = headAt(ctx.now());
-    for (let i = 0; i < N; i++) pts[i] = path(Math.max(0, Math.min(1.3, lead - i * 0.0085)));
-    const curve = new THREE.CatmullRomCurve3(pts.slice().reverse());
-    body.geometry.dispose(); body.geometry = new THREE.TubeGeometry(curve, 120, 0.36, 10, false);
-    const hp = pts[0], nx = path(Math.min(1.3, lead + 0.01)); head.position.copy(hp); head.lookAt(nx); head.visible = lead < 1.15 && hp.y > g0 - 0.3;
-    body.visible = lead - (N - 1) * 0.0085 < 1.15;
-    if (head.visible) { v.light(hp, col, 35, 0.06, 8); for (let i = 0; i < 3; i++) { const q = pts[(Math.random() * N) | 0]; if (q.y > g0) v.spark(q.x + rand(-0.2, 0.2), q.y + rand(-0.2, 0.2), q.z + rand(-0.2, 0.2), { vy: rand(-1, 0.2), g: 4, life: 0.6, size: rand(0.04, 0.07), r: 0.6, gg: 0.85, b: 1, shape: 1 }); } }
-  });
-  v.timed(head, bodyLife, () => {}); head.scale.setScalar(1.5);
+  const spray = new THREE.Vector3();
+  model.root.visible = false;
+  v.timed(model.root, bodyLife, (k, dt, t) => {
+    const lead = headAt(ctx.now()), head = model.pose(path, lead, t, g0);
+    model.root.visible = head.position.y > g0 - 0.3;
+    if (!head.visible || lead > 0.9) return;
+    v.light(head.position, col, 16, 0.08, 7);
+    for (let i = 0; i < 2; i++) {
+      const q = path(lead - rand(0.02, 0.44), spray);
+      if (q.y > g0) v.spark(q.x + rand(-0.2, 0.2), q.y, q.z + rand(-0.2, 0.2),
+        { vy: rand(-1.1, 0.15), g: 4, life: 0.58, size: rand(0.045, 0.075), r: 0.65, gg: 0.86, b: 1, shape: 1 });
+    }
+  }, model.dispose);
   await ctx.until(FIRST);
   // Start the roar, thunder and splash from the same game-clock cue as the lift.
   const riseAt = ctx.now(), thunderAt = riseAt + (ctx.track[1] ?? 1.5), splashAt = riseAt + DRAGON_SPLASH_DELAY;
   erupt();
-  const facingBefore = target?.u.facing, off = target?.off.clone(), liftBefore = target?.lift ?? 0;
+  const liftBefore = target?.lift ?? 0;
   const dropAt = thunderAt - 0.25;
-  // Carry the target just inside the dragon's neck in the same spiral. Blend it in as the neck clears the ground.
-  const carry = now => {
-    const neck = path(Math.max(0, headAt(now) - 0.085));
-    neck.x = THREE.MathUtils.lerp(neck.x, ctx.at.x, 0.23);
-    neck.z = THREE.MathUtils.lerp(neck.z, ctx.at.z, 0.23);
-    neck.y += neckOffset;
-    const pull = THREE.MathUtils.smoothstep(neck.y - home.y, 0, 0.65);
-    return neck.lerp(home, 1 - pull);
+  // Lift the target over its own tile while the dragon coils around it.
+  const rise = now => {
+    const neckY = path(Math.max(0, headAt(now) - 0.085)).y + neckOffset;
+    const height = Math.max(0, neckY - home.y);
+    return height * THREE.MathUtils.smoothstep(height, 0, 0.65);
   };
-  const release = carry(dropAt);
+  const release = rise(dropAt);
   const spin = [0, 1, 2].map(i => energyStreak(v, PAL.water, 20, 0.16, i * 3.7, { taper: 0.95 }));
   const focus = ctx.at.clone();
   ctx.cam.shot(focus.setY(g0 + 1.8), { cine: true, dist: 12.5, pitch: 0.32, yaw: 0.4, speed: 5 });
-  let carried = home;
+  const carried = home.clone();
   ticker(v, splashAt - ctx.now(), (k, dt, t) => {
     const now = ctx.now();
     if (now >= splashAt) return;
-    carried = now < dropAt ? carry(now) : release.clone().lerp(home, ((now - dropAt) / (splashAt - dropAt)) ** 2);
-    const lift = carried.y - home.y;
-    if (target) {
-      target.off.set(off.x + carried.x - home.x, off.y + carried.z - home.z);
-      target.lift = liftBefore + lift;
-      target.u.facing = ['down', 'right', 'up', 'left'][Math.floor(t * 9) % 4];
-    }
-    ctx.cam.focus(focus.copy(ctx.at).lerp(carried, 0.45).setY(g0 + 1.8 + lift * 0.4));
+    const lift = now < dropAt ? rise(now) : release * (1 - ((now - dropAt) / (splashAt - dropAt)) ** 2);
+    carried.y = home.y + lift;
+    if (target) target.lift = liftBefore + lift;
+    ctx.cam.focus(focus.copy(ctx.at).setY(g0 + 1.8 + lift * 0.4));
     spin.forEach((st, i) => {
       const a = t * 7 + i * 2.1, r = 0.62 + 0.14 * Math.sin(t * 3 + i);
       st.push(V(carried.x + Math.cos(a) * r, carried.y - 0.2 + i * 0.23, carried.z + Math.sin(a) * r * 0.85));
@@ -565,7 +709,7 @@ async function dragon(ctx) {
   const sky = ctx.at.clone().setY(g0 + 10), strike = target?.chest() ?? carried;
   for (let i = 0; i < 3; i++) v.bolt(sky.clone().add(V(rand(-0.6, 0.6), 0, rand(-0.4, 0.4))), strike, [0.75, 0.9, 1], 0.32, { width: 0.09 });
   await ctx.until(splashAt);
-  if (target) { target.off.copy(off); target.lift = liftBefore; target.u.facing = facingBefore; }
+  if (target) target.lift = liftBefore;
   ctx.cam.shot(focus.copy(ctx.at).setY(g0 + 0.8), { cine: true, dist: 9, pitch: 0.42, yaw: 0.4, speed: 4 });
   for (let i = 0; i < 24; i++) { const a = rand(0, 6.28), sp = rand(2, 6); v.spark(ctx.at.x, g0 + 0.2, ctx.at.z, { vx: Math.cos(a) * sp, vy: rand(2, 6), vz: Math.sin(a) * sp, g: 12, life: rand(0.5, 1), size: rand(0.04, 0.08), r: 0.7, gg: 0.9, b: 1, shape: 1, floor: g0 + 0.02 }); }
   v.decal(ctx.at, [0.03, 0.05, 0.1], 1.4, 1.6, {});

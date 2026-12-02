@@ -1,6 +1,11 @@
 // What a scene's recorded tracks become on screen, as pure functions (no three.js, no DOM), shared by the scene player
 // (src/scene.js) and the data checks that run without a browser (test/scenes.mjs: jump, held, pace).
 
+// Author in world coordinates, then encode actors in map pixels and camera targets in the original's 8 px units.
+export const storyTrack = (sprite, points) => points.map(([f, x, z, face]) =>
+  x == null ? [f] : [f, (x - 0.5) * 32, (z - 0.5) * 32, sprite, face]);
+export const storyShot = (f, x, z) => [f, x * 4 - 16, z * 4 - 14];
+
 // the original's camera at frame f (in 8 px units), between its logged points
 export const camOf = S => f => { let i = 0; while (i + 1 < S.camera.length && S.camera[i + 1][0] <= f) i++; const c = S.camera[i], d = S.camera[i + 1];
   if (!d || d[0] <= c[0] || f <= c[0]) return [c[1], c[2]]; const k = Math.min(1, (f - c[0]) / (d[0] - c[0])); return [c[1] + (d[1] - c[1]) * k, c[2] + (d[2] - c[2]) * k]; };

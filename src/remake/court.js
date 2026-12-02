@@ -40,6 +40,7 @@ function levels() {
   return L;
 }
 const LV = levels();
+export { LV as courtLevels };
 const groundAt = (x, z) => LV.at(x, z);
 // where the court has no floor (behind its walls, round the hall): the void, for a battle (battle 31); a scene keeps the old 0
 const onFloor = (x, z) => LV.ramps.some(r => x >= r.x0 && x < r.x1 && z >= r.z0 && z < r.z1) || !isNaN(LV.H[Math.floor(z * LV.R) * LV.w * LV.R + Math.floor(x * LV.R)]);

@@ -27,6 +27,7 @@ const SHAPES = {
 };
 const PHYS_IMMUNE = [0x0c, 0x0d, 0x10];          // [ROM] 0xF9F0
 export const SPELL_IMMUNE = [0x09, 0x0e, 0x0f, 0x10];   // [ROM] 0x21354
+export const limitDamage = (u, damage) => H.limitDamage ? H.limitDamage(u, damage) : damage;
 
 export function physicalAttack(a, d) {           // [ROM] 0xF8C2
   const diff = clamp(a.lv - d.lv, -4, 4) + 4;
@@ -36,7 +37,7 @@ export function physicalAttack(a, d) {           // [ROM] 0xF8C2
   if (dmg <= 0) dmg = 1;
   if (crit) dmg *= 2;
   if (PHYS_IMMUNE.includes(d.moveType)) dmg = 0;
-  return { miss, crit, dmg };
+  return { miss, crit, dmg: limitDamage(d, dmg) };
 }
 // a unit of move type 8 (石頭) never strikes: its attack is to blow itself up [ROM 0x0E96A sends it to 0xF0672]. The
 // blast takes everyone in the eight cells round it who stands in a hero's slot (0-9: the heroes and their guests; the
@@ -274,9 +275,9 @@ export function levelUp(u) {
 // ---------------------------------------------------------------- loading
 export function loadBattle(B, party, hooks, tweak) {
   for (const k of Object.keys(D)) delete D[k];
-  Object.assign(D, globalThis.COMMON, B, { party, partyRules: B.party });   // party: the roster; partyRules: cap, forced, unavailable
+  Object.assign(D, globalThis.COMMON, B, { party: B.fixedParty || party, partyRules: B.party });
   const AT = ((globalThis.ACTIONS || {}).battles || {})[B.n] || [];   // each unit's attack type (data/actions.js: its template's +0x2B)
-  D.enemies = B.enemies.map((e, i) => Object.assign({}, e, { slot: 10 + i, sprite: spriteKey(e.gfx), atkType: AT[i] }));   // slots 10.. as in the ROM's unit table
+  D.enemies = B.enemies.map((e, i) => Object.assign({}, e, { slot: 10 + i, sprite: spriteKey(e.gfx), atkType: e.atkType ?? AT[i] }));   // slots 10.. as in the ROM's unit table
   const withSummon = e => e.summon ? { summon: Object.assign({}, e.summon, { sprite: spriteKey(e.summon.gfx) }) } : {};
   if (B.rooms) {
     D.rooms = B.rooms.map(r => Object.assign({}, r, { enemies: r.enemies.map((e, i) => Object.assign({}, e, { slot: 10 + i, sprite: spriteKey(e.gfx) }, withSummon(e))) }));
@@ -417,9 +418,10 @@ export const turnOrder = () => G.units.filter(u => u.alive && u.side !== 'npc').
 
 // ---------------------------------------------------------------- AI (the enemies' turn: src/enemyai.js; here the hooks'
 // wake-ups, the special AIs and the heroes' autopilot [design])
-function distanceField(u, targets) {
+function distanceField(u, targets, adjacent = true) {
   const dist = new Map(), q = [];
-  for (const t of targets) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+  const offsets = adjacent ? [[0, 1], [0, -1], [1, 0], [-1, 0]] : [[0, 0]];
+  for (const t of targets) for (const [dx, dy] of offsets) {
     const x = t.x + dx, y = t.y + dy; if (!inMap(x, y) || cost(u, x, y) >= 127) continue;
     dist.set(key(x, y), 0); q.push([x, y]);
   }
@@ -667,10 +669,11 @@ export function planAction(u, opts) {
     const score = (dmg >= t.hp ? 1000 : 0) + (t.cid === HERO_CID ? 40 : 0) - t.hp - c.c;
     if (!best || score > best.score) best = { cell: c, kind: 'attack', target: t, score, r };
   }
-  const goal = opts && opts.rescue && u.side === 'player' && u.moveType === 3 && H.goal ? H.goal(G) : null;   // sim option: fliers head for the battle's goal
+  const destinations = H.autoGoal?.(G, u);
+  const goal = destinations || (opts?.rescue && u.side === 'player' && u.moveType === 3 && H.goal ? H.goal(G) : null);
   if (best && !goal) return best;
   if (!targets.length && !goal) return { cell: r.get(key(u.x, u.y)), kind: 'wait', r };
-  const df = distanceField(u, goal || targets);
+  const df = distanceField(u, goal || targets, !destinations);
   let bc = null, bd = Infinity;
   for (const c of stops) { const d = df.has(key(c.x, c.y)) ? df.get(key(c.x, c.y)) : 999; if (d < bd || (d === bd && c.c < bc.c)) { bd = d; bc = c; } }
   return { cell: bc || r.get(key(u.x, u.y)), kind: 'wait', r };

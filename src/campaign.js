@@ -8,15 +8,16 @@
 // hero's stats when it moves from the bag and taken off when it goes back [0x169B0]; a hero holds up to 8 items, and
 // the bag keeps up to 99 of each [0x163C8].
 import { hero, JOIN_AT, autoPick } from './party.js';
+import { HAS_ROUND_TWO, ORIGINAL_BATTLES, scenesFor } from './rounds.js';
 
 const C = () => globalThis.COMMON;
 const KEEP = ['cid', 'lv', 'exp', 'hp', 'mhp', 'mp', 'mmp', 'atk', 'df', 'spd', 'move', 'items', 'spells'];
-export const MAX_HELD = 8, MAX_BAG = 99, LAST_BATTLE = 32;
+export const MAX_HELD = 8, MAX_BAG = 99, LAST_BATTLE = ORIGINAL_BATTLES.length;
 const record = u => Object.fromEntries(KEEP.map(k => [k, Array.isArray(u[k]) ? u[k].slice() : u[k]]));
 
 // a new game: the prologue (its two parts: the court and 妲己 before the title, 女媧 and 昌平村 after 新的開始), then scene 0, with 林雲 at his template level and an empty bag
-export function newGame() {
-  return { scene: 'prologue', part: 'intro', camp: false, battle: null, chapter: 0, place: '序章',
+export function newGame(round = 1) {
+  return { round, scene: 'prologue', part: 'intro', camp: false, battle: null, chapter: 0, place: '序章',
     roster: [record(hero(C(), 0, C().heroes[0].lv))], bag: {}, flags: {}, saves: 0, wins: 0 };
 }
 // for testing: the camp before battle n with the roster and bag the original has there (data/parties.js; 磻溪 only)
@@ -27,9 +28,9 @@ export function snapshotGame(n) {
 }
 // for the battle test page (test/index.html): a camp before battle n with the given party and 10 of every item in
 // the bag [the user's call], so equipment can be tried out
-export function testGame(party, n) {
+export function testGame(party, n, round = 1) {
   const bag = {}; C().items.forEach((it, id) => { bag[id] = 10; });
-  return { scene: null, part: 'intro', camp: true, battle: n, chapter: 0, place: '', roster: party.map(record), bag, flags: {}, saves: 0, wins: 0, test: true };
+  return { round, scene: null, part: 'intro', camp: true, battle: n, chapter: 0, place: '', roster: party.map(record), bag, flags: {}, saves: 0, wins: 0, test: true };
 }
 // a hero joins (scene op 35 / 42): the template copied into the roster [ROM 0x1D8E]
 export function join(state, cid) {
@@ -67,9 +68,20 @@ export function gift(state, g) {
   if (r && r.items.length < MAX_HELD && mayHold(r, it)) { r.items.push(g.item); equipBonus(r, it, 1); return r.cid; }
   state.bag[g.item] = Math.min(MAX_BAG, (state.bag[g.item] || 0) + 1); return 'bag';
 }
-// after a scene: the next one (66 scenes, the last the epilogue, then the title)
+// Continue in the selected route. Saves made before rounds were introduced follow the original route.
 export function nextScene(state) {
-  state.scene = state.scene === 'prologue' ? 'prologue2' : state.scene === 'prologue2' ? 0 : state.scene >= 65 ? 'end' : state.scene + 1;
+  const scenes = scenesFor(state.round);
+  const index = scenes.indexOf(state.scene);
+  let next = index < 0 ? 'end' : scenes[index + 1] ?? 'end';
+  // Earlier round-two saves can reach the court's report before the inserted battle. Let them play it once.
+  if (HAS_ROUND_TWO && state.round === 2 && !state.test && state.scene === 14 && state.wins === 7) {
+    (state.flags ||= {}).earlyWumenReport = true;
+    next = 'wumen-huang-fei';
+  } else if (HAS_ROUND_TWO && state.scene === 'extra-33' && state.flags?.earlyWumenReport) {
+    delete state.flags.earlyWumenReport;
+    next = 15;
+  }
+  state.scene = next;
   state.part = 'intro'; state.camp = false; state.battle = null;
   return state;
 }
@@ -80,13 +92,15 @@ export const heroRec = (state, cid) => state.roster.find(r => r.cid === cid);
 // entering the camp before battle B: the heroes who join in the scenes before it come in at their template level,
 // and so does anyone the battle forces in or who has joined by then (a few joins are native code, like 燕蓉's)
 export function enterCamp(state, B) {
+  state.place = B.name;
+  if (B.fixedParty) return state;
   for (const j of B.party.joins) join(state, j.cid);
   for (const cid of B.party.forced) join(state, cid);
-  JOIN_AT.forEach((n, cid) => { if (n <= B.n && !B.party.unavailable.includes(cid)) join(state, cid); });
+  JOIN_AT.forEach((n, cid) => { if (n <= (B.after ?? B.n) && !B.party.unavailable.includes(cid)) join(state, cid); });
   // @qa job:saving job:flow
-  for (const [tag, list] of Object.entries(GIFTS)) if (+tag < B.scene) for (const g of list) gift(state, g);   // (a game saved past a gift's scene before it was given)
-  for (const [tag, spell] of SUMMONS) if (tag < B.scene) summon(state, spell);   // 楊戩's summons of the scenes before, had he missed one (a skipped scene)
-  state.place = B.name;
+  const scene = B.storyBefore ?? B.scene;
+  for (const [tag, list] of Object.entries(GIFTS)) if (+tag < scene) for (const g of list) gift(state, g);   // (a game saved past a gift's scene before it was given)
+  for (const [tag, spell] of SUMMONS) if (tag < scene) summon(state, spell);   // 楊戩's summons of the scenes before, had he missed one (a skipped scene)
   return state;
 }
 // after the battle [ROM 0x1BCCE]: everyone who fought goes back to the roster, healed, buffs gone; a win moves on
@@ -94,7 +108,7 @@ export function afterBattle(state, units, won, found, chestFlags) {   // found: 
   for (const id of found || []) state.bag[id] = Math.min(MAX_BAG, (state.bag[id] || 0) + 1);
   if (chestFlags) state.chestFlags = JSON.parse(JSON.stringify(chestFlags));   // the chests opened, by table (ROM ff3252): kept, won or lost (rules.js loadChests)
   for (const u of units) {
-    if (u.side !== 'player' || u.guest || u.cid > 12) continue;
+    if (u.side !== 'player' || u.guest || u.temporary || u.cid > 12) continue;
     if (u.joinedHere && won) join(state, u.cid);   // joined during the battle (battle 4's 楊戩, ROM flag ff0eaf bit 1): on the roster from now on
     const r = heroRec(state, u.cid); if (!r) continue;
     Object.assign(r, record(u), { hp: u.mhp, mp: u.mmp });
@@ -113,7 +127,8 @@ export function campPick(state, n, party, P) {
   state.pickFor = n;
   return state.pick;
 }
-export const summary = state => ({ place: state.place, lv: (heroRec(state, 0) || { lv: 1 }).lv, saves: state.saves });
+export const roundPlace = (state, place) => (state.round === 2 ? '二周目・' : '') + place;
+export const summary = state => ({ place: roundPlace(state, state.place), lv: (heroRec(state, 0) || { lv: 1 }).lv, saves: state.saves });
 
 // ---------------------------------------------------------------- items
 const ELEM_LOCK = { 17: 2, 18: 1 };   // kind 17: 白虎 element only, 18: 青龍 element only (the element is the move type)

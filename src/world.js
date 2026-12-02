@@ -124,8 +124,9 @@ export class World {
     this.reset();
   }
   // a new, empty scene for the next battle; everything the old one held is freed (the renderer and post chain stay)
-  reset() {
+  reset(textureKey) {
     if (this.scene) this.scene.traverse(o => {
+      if (o.isLight) o.shadow?.dispose();
       if (o.geometry) o.geometry.dispose();
       for (const m of [].concat(o.userData.grassMaterials || o.material || [], o.customDepthMaterial || [])) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
     });
@@ -134,7 +135,8 @@ export class World {
     // memory; tools/qa/memory.js)
     if (this.scene) this.scene.clear();
     this.footprints = null;
-    newWorld();   // (the sets' painted textures: the cache keeps the new world's and lets the oldest of the rest go, kit/tex.js)
+    this.textureKey = textureKey;
+    newWorld(textureKey);
     this.scene = new THREE.Scene();
     this.shadowState.length = 0;
     this.scene.onBeforeRender = (renderer, scene, camera) => {

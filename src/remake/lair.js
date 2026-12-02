@@ -1,7 +1,5 @@
-// The demon's lair under 摘星樓 (maps 0fd554 and 0fdcc0: scene 63's end, battle 32 and scene 64), reimagined: begun as an
-// experiment in the art direction, as battle 25's (src/remake/kunlun-reimagine.js), and made the lair by the user's call
-// over the first remake (the original's torn slabs over the void, in git before 8ba835e). Not those slabs but the place
-// itself: the drowned sanctum of the Shang under the star-plucking tower, where 紂王 and 申公豹 fused.
+// The demon's lair under 摘星樓, used in both playthroughs (battle 32 and maps 0fd554 and 0fdcc0 of scenes 63–64).
+// The drowned Shang sanctum is where 紂王 and 申公豹 fused.
 // The board is battle 32's, cell for cell, and the original's pieces keep their places and their colours: the khaki slabs
 // with their diamond lattice and star (here inlaid in bronze), the three towers, the crossbar, the great wall with its
 // stair, the landing below, the void's deep blue and its cyan and violet stars (here the sky the black water mirrors).
@@ -24,7 +22,7 @@ import * as THREE from 'three';
 import * as T from '../kit/tex.js';
 import { mats, box, shade, merged, ding } from '../kit/parts.js';
 import { D, G } from '../rules.js';
-import { balustrade } from './kunlun-reimagine-props.js';
+import { balustrade } from './balustrade.js';
 
 const MW = 24, UP = 0.6, LOW = 0, POOL = 0.36, SEA = -3.6, FACE = 12, WT = 0.5, NT = 1.3, Q = 4;   // WT: the side walls' depth, NT the north terrace's
 const STAIR = { x0: 10, x1: 13, z0: 11, z1: 12, n: 5 };

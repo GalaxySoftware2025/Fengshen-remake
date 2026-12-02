@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import * as T from '../kit/tex.js';
 import { Levels, mats, box, chest, shade, merged, stairs } from '../kit/parts.js';
 import { readLayout, grass, CL, leafTex, clumpGeo } from '../kit/terrain.js';
+import { IS_ANDROID } from '../quality.js';
 
 const MW = 32, MH = 25, LOW = 0, MID = 0.7, HIGH = 1.4;
 const PALETTE = { [CL.ground]: [0xb4b490, 0x90906c], [CL.grass]: [0x004800, 0x009000, 0x90d800] };
@@ -113,15 +114,27 @@ export function plaqueTex(text = '朝歌城') {
 }
 // the ground's colour over the whole map: the original's khaki earth, its grass patches (from the art, blurred and
 // broken up) and some scuffing; one texture, laid over all the levels (MW x MH: the map's cells)
-export function groundTex(lay, MW, MH) {
-  const S = 64, c = document.createElement('canvas'); c.width = MW * S; c.height = MH * S; const g = c.getContext('2d');
+export function groundTex(lay, MW, MH, compact = false) {
+  const S = compact ? 32 : 64, scale = S / 64;
+  const c = document.createElement('canvas'); c.width = MW * S; c.height = MH * S; const g = c.getContext('2d');
   g.fillStyle = '#8c8462'; g.fillRect(0, 0, c.width, c.height);
-  for (let i = 0; i < 9000; i++) { const x = R(i) * c.width, y = R(i + 0.5) * c.height, r = 2 + R(i + 0.3) * 9; g.fillStyle = `rgba(${R(i + 2) < 0.5 ? '60,52,34' : '182,172,132'},${0.05 + R(i + 4) * 0.1})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
-  g.filter = 'blur(10px)';
-  for (let j = 0; j < MH * 4; j++) for (let i = 0; i < MW * 4; i++) if (lay[j * MW * 4 + i] === CL.grass) { g.fillStyle = 'rgba(46,92,30,0.55)'; g.beginPath(); g.arc((i + 0.5) * S / 4, (j + 0.5) * S / 4, S * 0.24, 0, 7); g.fill(); }
+  for (let i = 0; i < 9000; i++) { const x = R(i) * c.width, y = R(i + 0.5) * c.height, r = (2 + R(i + 0.3) * 9) * scale; g.fillStyle = `rgba(${R(i + 2) < 0.5 ? '60,52,34' : '182,172,132'},${0.05 + R(i + 4) * 0.1})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  let grassPatch;
+  if (compact) {
+    // Blur one small patch and stamp it across the map to avoid repeated filtered canvas draws.
+    grassPatch = document.createElement('canvas'); grassPatch.width = grassPatch.height = 2 * S;
+    const patch = grassPatch.getContext('2d'); patch.filter = 'blur(5px)'; patch.fillStyle = 'rgba(46,92,30,0.55)';
+    patch.beginPath(); patch.arc(S, S, S * 0.24, 0, 7); patch.fill();
+  } else g.filter = 'blur(10px)';
+  g.fillStyle = 'rgba(46,92,30,0.55)';
+  for (let j = 0; j < MH * 4; j++) for (let i = 0; i < MW * 4; i++) if (lay[j * MW * 4 + i] === CL.grass) {
+    const x = (i + 0.5) * S / 4, y = (j + 0.5) * S / 4;
+    if (grassPatch) g.drawImage(grassPatch, x - S, y - S);
+    else { g.beginPath(); g.arc(x, y, S * 0.24, 0, 7); g.fill(); }
+  }
   g.filter = 'none';
   for (let j = 0; j < MH * 4; j++) for (let i = 0; i < MW * 4; i++) if (lay[j * MW * 4 + i] === CL.grass) for (let k = 0; k < 10; k++) {
-    const x = (i + R(i * 7 + j + k)) * S / 4, y = (j + R(j * 5 + i + k * 3)) * S / 4; g.strokeStyle = `rgba(${R(k + i) < 0.5 ? '70,130,40' : '40,90,26'},0.7)`; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R(k) - 0.5) * 4, y - 5); g.stroke();
+    const x = (i + R(i * 7 + j + k)) * S / 4, y = (j + R(j * 5 + i + k * 3)) * S / 4; g.strokeStyle = `rgba(${R(k + i) < 0.5 ? '70,130,40' : '40,90,26'},0.7)`; g.lineWidth = 1.5 * scale; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R(k) - 0.5) * 4 * scale, y - 5 * scale); g.stroke();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(1, MW / MH); t.offset.set(0, 1); return t;
@@ -131,7 +144,7 @@ export function groundTex(lay, MW, MH) {
 async function build(E, FX) {
   const S = E.world.scene; M = mats(); world = E.world; chestG = new Map();
   const lay = await readLayout('assets/maps/0ebdd4.png', MW, MH, PALETTE, { [CL.grass]: 1.6 });
-  const earth = new THREE.MeshStandardMaterial({ map: groundTex(lay, MW, MH), roughness: 0.95 });
+  const earth = new THREE.MeshStandardMaterial({ map: groundTex(lay, MW, MH, IS_ANDROID), roughness: 0.95 });
   const stoneT = T.bricks(0x9a9a8a, 3, 'gateStone'), stoneW = T.material(stoneT, {}, [16, 16]);   // the retaining walls (the floor's UVs are map-scaled: 1/32)
   S.add(LV.mesh(earth, stoneW, -0.6, 1 / 32));
   const tread = T.material(T.bricks(0xb8b4a0, 1, 'gateTread'), {}, [1, 1]), riser = T.material(T.bricks(0x8a8878, 2, 'gateRiser'), {}, [1, 1]);

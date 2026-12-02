@@ -28,6 +28,7 @@ export class UI {
   // ---------- HUD
   round(n, meter) {                // meter: the battle's own gauge, { label, fill (0-100), text } (磻溪's fire), or none
     $('r-round').textContent = n;
+    $('roundbox').classList.toggle('objective', !!meter?.objective);
     document.querySelector('#roundbox .r-fire').style.display = meter ? '' : 'none';
     if (!meter) return;
     document.querySelector('#roundbox .r-fire-label').textContent = meter.label;
@@ -58,7 +59,6 @@ export class UI {
     c.prepend(this.bank.portrait(u.sprite, 3));
   }
   refreshCard(u) { if (this.cardUnit === u && this.cardKey != null) this.card(u); }
-  hint(t) { $('hint').textContent = t || ''; }
   // ---------- action menu (diamond buttons around the unit), turning as the item / spell ring does [the user's call]: each
   // command keeps its place round the circle (o.at: clockwise from the top), the circle turned to bring `top` up (the
   // arrow keys); the mouse points at any where it stands

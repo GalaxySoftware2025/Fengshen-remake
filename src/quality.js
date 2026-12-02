@@ -15,14 +15,15 @@ const ANDROID = [
   { name: '高', share: 0.74, off: 2, lamps: 6, grass: 0.58, distantGrass: 0.45, bloomScale: 0.6 },
 ];
 const platform = typeof document !== 'undefined' && document.querySelector('meta[name="fengshen-platform"]')?.content;
-export const LEVELS = platform === 'android' ? ANDROID : WINDOWS;
+export const IS_ANDROID = platform === 'android';
+export const LEVELS = IS_ANDROID ? ANDROID : WINDOWS;
 // Apply each preset's scale to the display ratio, within the pixel budget of the 1440 × 900 reference window.
 // A window that large or larger keeps the 1.5 ceiling. test/rescap.mjs covers both phone and desktop sizes.
 const REF_PX = 1440 * 900, TOP = 1.5;
 export const capOf = (q, w, h, dpr) => q.share * Math.min(dpr || 1, Math.max(TOP, TOP * Math.sqrt(REF_PX / (w * h))));
 // For the web build, keep the touch-based default and the presets shared with Windows. #touch can simulate it in QA.
 const TOUCH = typeof location !== 'undefined' && (/[#&]touch\b/.test(location.hash) || (!QA && typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches));
-export const HOLD = platform === 'android' || (platform !== 'windows' && TOUCH);
+export const HOLD = IS_ANDROID || (platform !== 'windows' && TOUCH);
 // the grass the frame governor keeps on a computer (battle.js QUALITY level 4: half of it), on top of the pick's share:
 // its last step when frames are still late at the smallest scale with every pass off. The grass is drawn per tuft, not
 // per pixel: battle 8's meadow (1.1 M triangles) cost the same at any scale [the user's report, 2026-11-22: battle 8 slow]
@@ -32,7 +33,7 @@ export const grassShare = () => (LEVELS[v].grass ?? 1) * grassCut;
 let v = HOLD ? 1 : 2;
 if (!QA && typeof window !== 'undefined') try {
   const saved = localStorage.getItem(KEY);
-  if (saved === '3' && platform === 'android') {
+  if (saved === '3' && IS_ANDROID) {
     // The former 中低 follows its settings into 中.
     v = 1;
     localStorage.setItem(KEY, '1');

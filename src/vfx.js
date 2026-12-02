@@ -364,7 +364,7 @@ export class VFX {
     this.glowTex = ctex(128, 128, (g, W) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, W); });
     this.lights = [];
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffffff, 0, 10, 1.6); l.position.set(0, -50, 0); l.userData.pool = true; S.add(l); this.lights.push({ l, t: 0, life: 0, base: 0 }); }   // (pool: never one of the set's lamps, World.trimLamps)
-    this.screen = { shake: 0, shakeT: 0, flash: 0, flashCol: new THREE.Color(1, 1, 1), chroma: 0, dark: 0, darkTarget: 0, darkCol: new THREE.Color(1, 1, 1), bars: 0, barsTarget: 0, heat: 0, heatTarget: 0 };
+    this.screen = { shake: 0, shakeT: 0, panShakeT: 0, flash: 0, flashCol: new THREE.Color(1, 1, 1), chroma: 0, dark: 0, darkTarget: 0, darkCol: new THREE.Color(1, 1, 1), bars: 0, barsTarget: 0, heat: 0, heatTarget: 0 };
     this.hitstop = 0; this.timeScale = 1;
   }
   // ---- primitives
@@ -497,7 +497,12 @@ export class VFX {
     });
   }
   // ---- screen
-  shake(a, t) { this.screen.shake = Math.max(this.screen.shake, a); this.screen.shakeT = Math.max(this.screen.shakeT, t || 0.25); }
+  shake(a, t, pan = false) {
+    const duration = t || 0.25;
+    this.screen.shake = Math.max(this.screen.shake, a);
+    this.screen.shakeT = Math.max(this.screen.shakeT, duration);
+    if (pan) this.screen.panShakeT = Math.max(this.screen.panShakeT, duration);
+  }
   flash(col, a) { this.screen.flash = Math.max(this.screen.flash, a); this.screen.flashCol.setRGB(...col); }
   impact(p, col, power) {
     power = power || 1;
@@ -522,6 +527,7 @@ export class VFX {
     for (const s of this.lights) { if (s.held || s.life <= 0) continue; s.t += dt; const k = s.t / s.life; s.l.intensity = k >= 1 ? 0 : s.base * (1 - k) * (1 - k); if (k >= 1) s.life = 0; }
     const sc = this.screen;
     sc.flash *= Math.exp(-dt * 7); sc.chroma *= Math.exp(-dt * 5); sc.shakeT = Math.max(0, sc.shakeT - dt); if (!sc.shakeT) sc.shake = 0;
+    sc.panShakeT = Math.max(0, sc.panShakeT - dt);
     sc.dark += (sc.darkTarget - sc.dark) * (1 - Math.exp(-dt * 3)); sc.bars += (sc.barsTarget - sc.bars) * (1 - Math.exp(-dt * 4)); sc.heat += (sc.heatTarget - sc.heat) * (1 - Math.exp(-dt * 4));
     const gr = this.world.grade.uniforms;
     gr.uFlash.value = sc.flash; gr.uFlashCol.value.copy(sc.flashCol); gr.uChroma.value = sc.chroma; gr.uDark.value = sc.dark; gr.uDarkCol.value.copy(sc.darkCol); gr.uBars.value = sc.bars; gr.uHeat.value = sc.heat;

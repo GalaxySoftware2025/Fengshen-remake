@@ -1,7 +1,8 @@
 // Characters: the original pixel sprites as lit billboards standing in the 3D world (HD-2D style).
 import * as THREE from 'three';
 import { groundH } from './world.js';
-import { isLegacy, LEGACY, ONE_POSE } from './sprites.js';
+import { AUTHORED_SPRITES, isLegacy, LEGACY, ONE_POSE } from './sprites.js';
+import { loadOfficerSheets } from './extra-content.js';
 import { steppers } from './kit/terrain.js';
 
 const AD = globalThis.ANIM_DATA;
@@ -50,6 +51,10 @@ export class SpriteBank {
   async load(names) {
     this.sheets = this.sheets || {};   // kept across battles: only new sprites load
     await Promise.all(names.filter(n => !this.sheets[n]).map(async n => {
+      if (Object.hasOwn(AUTHORED_SPRITES, n)) {
+        const [{ officerSheets }, image] = await Promise.all([loadOfficerSheets(), load(AUTHORED_SPRITES[n].url)]);
+        this.sheets[n] = officerSheets(n, image); return;
+      }
       if (!isLegacy(n)) {             // the generated 32px sheet (tools/rom/export.py) and its xBR 4x (tools/hd/upscale.js)
         const sd = await load('assets/units/' + n + '.png');
         let hd; try { hd = await load('assets/units/hd/' + n + '.png'); } catch (e) { hd = upscale(sd, HD); }
@@ -115,10 +120,13 @@ export class SpriteBank {
   // leaves the page. still: standing, not marking time (a hero not chosen on the 出戰人選 page)
   walker(n, scale, still) {
     const e = this.sheets[n], c = canvas(32 * scale, 32 * scale), g = c.getContext('2d'), fw = e.walk.width / 9; g.imageSmoothingEnabled = SMOOTH.has(e.walk);
-    let k = 0, started = false;
+    let k = 0;
     const draw = () => { g.clearRect(0, 0, c.width, c.height); g.drawImage(e.walk, FACE.down[k % 4] * fw, 0, fw, fw, 0, 0, 32 * scale, 32 * scale); };
     draw(); if (still) return c;
-    const id = setInterval(() => { if (!c.isConnected) { if (started) clearInterval(id); return; } started = true; k++; draw(); }, 165);
+    const id = setInterval(() => {
+      if (!c.isConnected) { clearInterval(id); return; }
+      k++; draw();
+    }, 165);
     return c;
   }
 }
@@ -133,6 +141,8 @@ const shadowTex = (() => {
 // the sun (world.turnLight), and while turned a unit hidden behind scenery shows through it as a pale silhouette (the
 // sets are built so nothing stands between the unturned camera and a unit; turned, walls do: battles 5, 6) [the user's call, 2026-10-29]
 export const VIEW = { turn: 0 };
+export const MOVE_PREVIEW_SPEED = 0.64;
+const MOVE_OVERLAP_ORDER = 9.1;
 const XRAY = (map, g) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color: new THREE.Color(0.7, 0.85, 1), transparent: true, opacity: 0.5, alphaTest: 0.5, depthWrite: false, depthFunc: THREE.GreaterDepth, side: THREE.DoubleSide }));
 // sprite material: lit by the scene, never fully dark, with hit flash and an ember dissolve for deaths
 // crisp: a repainted sheet (8x) is shown at a third of its size at play distance, where the mipmaps' blend softens it
@@ -179,8 +189,15 @@ export class Actor {
     this.off = new THREE.Vector2(); this.act = null; this.walking = false; this.flash = 0; this.dissolve = 0; this.hover = unit.sprite === 'ghost' ? 0.22 : 0;
     // normal frames (32px cells) and attack composites (64px cells)
     this.texWalk = tex(this.sheet.walk); this.texWalk.repeat.set(1 / 9, 1);
+    if (this.sheet.stance) this.texStance = tex(this.sheet.stance);
+    if (this.sheet.stride) this.texStride = tex(this.sheet.stride);
     if (this.sheet.flash) { this.texFlash = tex(this.sheet.flash); this.texFlash.repeat.set(1 / 9, 1); }
     if (this.sheet.act) { this.texAct = tex(this.sheet.act); this.texAct.repeat.set(1 / 9, 1 / 4); this.texAtk = tex(this.sheet.atk); this.texAtk.repeat.set(1 / 9, 1); }
+    if (this.sheet.right) {
+      const { walk, atk, act } = this.sheet.right;
+      this.texRight = { walk: tex(walk), atk: tex(atk), act: tex(act) };
+      this.texRight.act.repeat.y = 1 / 4;
+    }
     const g1 = new THREE.PlaneGeometry(1, 1); g1.translate(0, 0.5, 0);
     const g2 = new THREE.PlaneGeometry(2, 2); g2.translate(0, 0.5, 0);
     const crisp = SMOOTH.has(this.sheet.walk);
@@ -201,28 +218,29 @@ export class Actor {
   }
   // which of down/up/left/right to show, given the unit's world facing and the camera yaw
   viewDir(yaw) {
-    const f = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[this.u.facing];
+    const f = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[this.previewFacing ?? this.u.facing];
     const rx = Math.cos(yaw), rz = -Math.sin(yaw), dx = Math.sin(yaw), dz = Math.cos(yaw);
     const sx = f[0] * rx + f[1] * rz, sy = f[0] * dx + f[1] * dz;
     return Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 'right' : 'left') : (sy > 0 ? 'down' : 'up');
   }
-  update(t, cam, yaw, pitch) {
+  update(t, cam, yaw, pitch, moveLayer = 0) {
     this.camPitch = pitch;
     const u = this.u, vd = this.viewDir(yaw), flip = vd === 'right';
-    let tx = this.texWalk, frame, mesh = this.mesh;
+    const right = flip && this.texRight;
+    let tx = right ? right.walk : this.texWalk, frame, mesh = this.mesh;
     if (this.act && this.act.kind === 'tex') {   // a one-off frame (a level-up pose made for the remake): a 256 px canvas on the big plane, body in its middle 128
       mesh = this.big; tx = this.act.tex; frame = 0;
     } else if (this.act && this.act.kind === 'atk' && this.texAtk) {
-      mesh = this.big; tx = this.texAtk;
-      frame = ATK_DIR[vd] * 3 + this.act.frame;
+      mesh = this.big; tx = right ? right.atk : this.texAtk;
+      frame = (right ? 0 : ATK_DIR[vd] * 3) + this.act.frame;
     } else if (this.act && this.act.kind === 'pose' && this.texAct) {
       // act sheet row 2/3: hurt (0-2), guard (3-5) by direction, cast (6-8) by frame; row 3 is the flash palette
-      tx = this.texAct; tx.offset.y = 1 - (this.act.row + 1) / 4;
-      frame = this.act.base + (this.act.fixed != null ? this.act.fixed : (vd === 'down' ? 0 : vd === 'up' ? 1 : 2));
+      tx = right ? right.act : this.texAct; tx.offset.y = 1 - (this.act.row + 1) / 4;
+      frame = right ? this.act.base / 3 : this.act.base + (this.act.fixed ?? ATK_DIR[vd]);
     } else {
       if (this.flashPal && this.texFlash) tx = this.texFlash;
       // the cycle runs on its own clock, so a change of pace (walking/standing, a scene's slow march: walkMs) never jumps a frame
-      const ms = this.walking ? (this.walkMs || 95) : 165;
+      const ms = this.walking ? (this.walkMs || 95) / (this.previewFacing ? MOVE_PREVIEW_SPEED : 1) : 165;
       this.anim = (this.anim == null ? t * 1000 / ms : this.anim + Math.max(0, t - this.animT) * 1000 / ms); this.animT = t;
       const tick = Math.floor(this.anim);
       // units that have acted this round stand still on their first frame; the rest mark time like the original
@@ -233,11 +251,19 @@ export class Actor {
       // marked time with his walk] (tools/qa/sleep.js)
       const step = (u.done || (u.status && u.status.sleep > 0)) && !this.walking ? 0 : (tick + this.phase) % 4;
       frame = u.sprite === 'jiang_bound' ? tick % 2 : u.still != null ? u.still : ONE_POSE.has(u.sprite) ? 0 : FACE[flip ? 'left' : vd][step];   // (ONE_POSE: frame 0 in every facing, src/sprites.js)
+      if (right) frame %= 3;
+      if (this.texStance && !this.walking && u.still == null && step % 2 === 0) {
+        tx = this.texStance;
+        frame = flip ? 3 : ATK_DIR[vd];
+      } else if (this.texStride && u.still == null && (vd === 'left' || flip)) {
+        tx = this.texStride;
+        frame = (flip ? 4 : 0) + step;
+      }
       if (this.u.sprite === 'jiang_bound') { tx.repeat.x = 1 / 2; }
     }
-    const nFrames = this.act && this.act.kind === 'tex' ? 1 : tx === this.texAtk ? 9 : (u.sprite === 'jiang_bound' && tx === this.texWalk ? 2 : 9);
+    const nFrames = this.act?.kind === 'tex' ? 1 : tx === this.texStance ? 4 : tx === this.texStride ? 8 : u.sprite === 'jiang_bound' && tx === this.texWalk ? 2 : right ? 3 : 9;
     tx.offset.x = frame / nFrames;
-    const mirror = flip && !(this.act && this.act.kind === 'pose' && this.act.fixed != null);
+    const mirror = flip && (!right || nFrames === 1) && !(this.act?.kind === 'pose' && this.act.fixed != null);
     tx.repeat.x = (mirror ? -1 : 1) / nFrames; if (mirror) tx.offset.x = (frame + 1) / nFrames;
     mesh.material.map = tx; mesh.material.emissiveMap = tx;
     this.mesh.visible = mesh === this.mesh; this.big.visible = mesh === this.big;
@@ -275,20 +301,33 @@ export class Actor {
     const fade = this.fade ?? 1, see = fade > 0.995;
     // @qa scene:0 job:lying   (only scene 0's carcass lies: src/sprites.js LYING)
     this.blob.material.opacity = this.centre || this.lie ? 0 : (1 - this.dissolve) * (this.hover ? 0.6 : 1) * fade;
-    for (const m of [this.mesh.material, this.big.material]) {
+    for (const sprite of [this.mesh, this.big]) {
+      const m = sprite.material;
+      if (moveLayer > 0) sprite.renderOrder = MOVE_OVERLAP_ORDER;
+      else if (sprite.renderOrder === MOVE_OVERLAP_ORDER) sprite.renderOrder = this.over ? 6.5 : 2;
       m.userData.u.uFlash.value = this.flash; m.userData.u.uDissolve.value = this.dissolve;
       m.userData.u.uTint.value.setScalar(this.glow ?? 1);   // glow: the cast lifted while the land around darkens (src/scene.js, the prologue's red)
       m.userData.u.uGain.value = this.gain ?? 1;   // gain: all its light scaled, against a dimmed exposure (src/cutfx.js think: the thinker kept as lit)
       m.userData.u.uStone.value = this.stone || 0; if (this.stoneCol) m.userData.u.uStoneCol.value.copy(this.stoneCol);   // turned to stone (the prologue's statues)
-      const tr = !see || !!this.ghost || !!this.over; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; }
+      // On a shared preview tile both sprites keep testing against the scenery, and the moving one draws last.
+      const tr = !see || !!this.ghost || !!this.over || moveLayer !== 0; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; }
       m.opacity = (this.ghost ? 0.62 : 1) * fade; m.alphaTest = see ? 0.5 : 0.5 * fade;
     }   // (over: a flier, drawn in the transparent pass, which comes after every opaque thing, and by its render order 6.5 after the see-through effects and flames too, under the turn arrows and emotes: battle.js syncActors)
     if (fade < 0.5) this.caster.visible = false;
     const turned = Math.abs(Math.sin(VIEW.turn / 2)) > 0.02 && see && !this.dissolve && !this.lie && !this.centre;
-    [this.mesh, this.big].forEach((m, i) => { const x = this.xray[i]; x.visible = turned && m.visible; if (x.visible) { x.position.copy(m.position); x.rotation.copy(m.rotation); x.scale.copy(m.scale); x.material.map = m.material.map; } });
+    [this.mesh, this.big].forEach((m, i) => { const x = this.xray[i]; x.visible = turned && m.visible; if (x.visible) { x.renderOrder = moveLayer > 0 ? MOVE_OVERLAP_ORDER + 0.1 : 9; x.position.copy(m.position); x.rotation.copy(m.rotation); x.scale.copy(m.scale); x.material.map = m.material.map; } });
     this.root.visible = this.dissolve < 1 && !this.hidden && !this.u.away && fade > 0.01;   // (away: a phantom off the map, AI 0x83)
   }
   head() { return new THREE.Vector3(this.pos.x + this.off.x, this.pos.y + 1.05 + this.hover + (this.lift || 0), this.pos.z + this.off.y); }
   chest() { return new THREE.Vector3(this.pos.x + this.off.x, this.pos.y + 0.5 + this.hover + (this.lift || 0), this.pos.z + this.off.y); }
-  dispose(scene) { scene.remove(this.root); steppers.delete(this); }
+  dispose(scene) {
+    scene.remove(this.root);
+    steppers.delete(this);
+    // The actor owns its texture instances, while their pixel sources are shared with the bank and other actors.
+    for (const t of [this.texWalk, this.texStance, this.texStride, this.texFlash, this.texAct, this.texAtk, ...Object.values(this.texRight || {})]) t?.dispose();
+    const meshes = [this.mesh, this.big, this.caster, this.blob, ...this.xray];
+    for (const g of new Set(meshes.map(m => m.geometry))) g.dispose();
+    for (const m of meshes) m.material.dispose();
+    this.caster.customDepthMaterial.dispose();
+  }
 }
